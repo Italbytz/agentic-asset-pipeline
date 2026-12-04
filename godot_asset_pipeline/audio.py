@@ -94,6 +94,48 @@ def normalize_wav(
             wf.writeframes(out_pcm.tobytes())
 
 
+def _build_midi_format1(events: list[tuple[int, bytes]], tpq: int = 480) -> bytes:
+    """Encode flat (tick, msg) events into a clean Multi-Track MIDI Format 1 file."""
+    channel_names = {
+        0: "Lead",
+        1: "Bass",
+        2: "Chords / Brass",
+        3: "Strings / Pad",
+        9: "Drums",
+    }
+    meta_events: list[tuple[int, bytes]] = []
+    by_channel: dict[int, list[tuple[int, bytes]]] = {}
+    for tick, msg in events:
+        if not msg:
+            continue
+        if msg[0] == 0xFF:
+            meta_events.append((tick, msg))
+        else:
+            ch = msg[0] & 0x0F
+            by_channel.setdefault(ch, []).append((tick, msg))
+
+    def _encode_track(trk_events: list[tuple[int, bytes]], name: str | None = None) -> bytes:
+        trk = bytearray()
+        if name:
+            nb = name.encode("ascii", errors="replace")
+            trk.extend(_vlq(0) + b"\xFF\x03" + _vlq(len(nb)) + nb)
+        last_t = 0
+        for t, msg in sorted(trk_events, key=lambda e: e[0]):
+            trk.extend(_vlq(max(0, t - last_t)))
+            trk.extend(msg)
+            last_t = t
+        trk.extend(_vlq(0) + b"\xFF\x2F\x00")
+        return b"MTrk" + struct.pack(">I", len(trk)) + bytes(trk)
+
+    tracks = [_encode_track(meta_events, "Tempo")]
+    for ch in sorted(by_channel.keys()):
+        tname = channel_names.get(ch, f"Track {ch + 1}")
+        tracks.append(_encode_track(by_channel[ch], tname))
+
+    header = b"MThd" + struct.pack(">IHHH", 6, 1, len(tracks), tpq)
+    return header + b"".join(tracks)
+
+
 def render_midi_loop(
     out_ogg: Path,
     bpm: int,
@@ -106,17 +148,7 @@ def render_midi_loop(
 ) -> Path:
     """Render a seamless looping MIDI track via FluidSynth and encode to Ogg Vorbis."""
     out_ogg.parent.mkdir(parents=True, exist_ok=True)
-    sorted_events = sorted(events, key=lambda e: e[0])
-    trk_data = bytearray()
-    last_t = 0
-    for t, msg in sorted_events:
-        trk_data.extend(_vlq(t - last_t))
-        trk_data.extend(msg)
-        last_t = t
-    trk_data.extend(_vlq(0) + b"\xFF\x2F\x00")
-
-    header = b"MThd" + struct.pack(">IHHH", 6, 0, 1, tpq)
-    track = b"MTrk" + struct.pack(">I", len(trk_data)) + bytes(trk_data)
+    midi_bytes = _build_midi_format1(events, tpq=tpq)
 
     stem = out_ogg.stem
     if keep_midi:
@@ -129,7 +161,7 @@ def render_midi_loop(
     else:
         tmp_mid = out_ogg.parent / f"_tmp_{stem}.mid"
     tmp_wav = out_ogg.parent / f"_tmp_{stem}.wav"
-    tmp_mid.write_bytes(header + track)
+    tmp_mid.write_bytes(midi_bytes)
 
     try:
         subprocess.run(
