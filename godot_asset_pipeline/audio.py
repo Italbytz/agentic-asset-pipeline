@@ -102,6 +102,7 @@ def render_midi_loop(
     sf2: str,
     tpq: int = 480,
     sr: int = 44100,
+    keep_midi: bool = True,
 ) -> Path:
     """Render a seamless looping MIDI track via FluidSynth and encode to Ogg Vorbis."""
     out_ogg.parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +119,15 @@ def render_midi_loop(
     track = b"MTrk" + struct.pack(">I", len(trk_data)) + bytes(trk_data)
 
     stem = out_ogg.stem
-    tmp_mid = out_ogg.parent / f"_tmp_{stem}.mid"
+    if keep_midi:
+        midi_dir = out_ogg.parent / "midi"
+        midi_dir.mkdir(parents=True, exist_ok=True)
+        gdignore = midi_dir / ".gdignore"
+        if not gdignore.exists():
+            gdignore.write_text("", encoding="utf-8")
+        tmp_mid = midi_dir / f"{stem}.mid"
+    else:
+        tmp_mid = out_ogg.parent / f"_tmp_{stem}.mid"
     tmp_wav = out_ogg.parent / f"_tmp_{stem}.wav"
     tmp_mid.write_bytes(header + track)
 
@@ -138,7 +147,8 @@ def render_midi_loop(
             stderr=subprocess.DEVNULL,
         )
     finally:
-        tmp_mid.unlink(missing_ok=True)
+        if not keep_midi:
+            tmp_mid.unlink(missing_ok=True)
         tmp_wav.unlink(missing_ok=True)
     return out_ogg
 
