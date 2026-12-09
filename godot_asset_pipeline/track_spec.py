@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -22,6 +21,7 @@ import numpy as np
 
 from . import dsp_mastering as dsp
 from . import midi_master
+from .dependencies import find_executable, require_executable
 
 DRUM_STYLES = {
     "none",
@@ -608,10 +608,12 @@ def render_track_file(
         result["mp3"] = str(mp3_path)
     if make_ogg:
         ogg_path = out / f"{stem}.ogg"
-        if shutil.which("sox"):
-            subprocess.run(["sox", str(wav_path), "-C", "6", str(ogg_path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        sox_bin = find_executable("sox")
+        if sox_bin:
+            subprocess.run([sox_bin, str(wav_path), "-C", "6", str(ogg_path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            subprocess.run(["ffmpeg", "-y", "-i", str(wav_path), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-b:a", "192k", str(ogg_path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ffmpeg_bin = require_executable("ffmpeg", "encoding Ogg Vorbis output")
+            subprocess.run([ffmpeg_bin, "-y", "-i", str(wav_path), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-b:a", "192k", str(ogg_path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         result["ogg"] = str(ogg_path)
     return result
 
