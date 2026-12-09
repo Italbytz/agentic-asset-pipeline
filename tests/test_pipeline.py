@@ -174,7 +174,8 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
     def test_logic_patch_catalog_lookup(self) -> None:
         cat = logic_patches.load_patch_catalog()
-        self.assertGreaterEqual(cat["patch_count"], 200)
+        self.assertGreaterEqual(cat["patch_count"], 100)
+        self.assertFalse(any(p["name"].endswith(" GB") for p in cat["patches"]))
         hits = logic_patches.search_patches("Massive Trance", catalog=cat)
         self.assertTrue(any("Massive Trance Pad" in h["library_path"] for h in hits))
 

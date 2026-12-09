@@ -42,8 +42,13 @@ def list_installed_sound_packs() -> list[str]:
 
 def scan_installed_patches(
     roots: tuple[Path, ...] = (SYSTEM_PATCH_ROOT, USER_PATCH_ROOT),
+    include_garageband: bool = False,
 ) -> dict[str, Any]:
-    """Scan local Logic Pro `.patch` directories into a structured catalog dict."""
+    """Scan local Logic Pro `.patch` directories into a structured catalog dict.
+
+    By default, excludes GarageBand-only folders/patches (`z01*` prefix or ` GB`
+    suffix) that Logic Pro hides from its native Library browser.
+    """
     patches: list[dict[str, str]] = []
     seen: set[str] = set()
     for root in roots:
@@ -54,8 +59,12 @@ def scan_installed_patches(
             rel = p.relative_to(root).as_posix()
             if rel in seen:
                 continue
-            seen.add(rel)
             parts = rel[:-6].split("/")  # strip ".patch"
+            if not include_garageband and (
+                any(part.startswith("z01") for part in parts) or parts[-1].endswith(" GB")
+            ):
+                continue
+            seen.add(rel)
             patches.append(
                 {
                     "name": parts[-1],
