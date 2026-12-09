@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
 import numpy as np
+
+from .dependencies import require_executable
 
 
 def write_ppm(path: Path, rgb: np.ndarray) -> None:
@@ -43,13 +44,14 @@ def generate_normal_map(
     resize: str | None = None,
 ) -> bool:
     """Generate a tangent-space normal map PNG from a source texture using ImageMagick + NumPy."""
-    if not (shutil.which("magick") and src_path.exists()):
-        return False
+    if not src_path.is_file():
+        raise FileNotFoundError(f"normal-map source not found: {src_path}")
+    magick_bin = require_executable("magick", "generating normal maps")
 
     tmp_pgm = dst_path.parent / f"_tmp_{dst_path.stem}_gray.pgm"
     tmp_ppm = dst_path.parent / f"_tmp_{dst_path.stem}_norm.ppm"
     try:
-        cmd = ["magick", str(src_path)]
+        cmd = [magick_bin, str(src_path)]
         if resize:
             cmd.extend(["-resize", resize])
         cmd.extend(["-colorspace", "Gray", "-depth", "8", str(tmp_pgm)])
@@ -69,7 +71,7 @@ def generate_normal_map(
             axis=-1,
         )
         write_ppm(tmp_ppm, nrm_rgb)
-        subprocess.run(["magick", str(tmp_ppm), str(dst_path)], check=True)
+        subprocess.run([magick_bin, str(tmp_ppm), str(dst_path)], check=True)
     finally:
         tmp_pgm.unlink(missing_ok=True)
         tmp_ppm.unlink(missing_ok=True)
