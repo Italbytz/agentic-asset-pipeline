@@ -9,6 +9,8 @@ from typing import Callable
 
 import numpy as np
 
+from .dependencies import require_executable
+
 SR_DEFAULT = 44100
 _HAT_METAL_FREQS = (205.3, 304.4, 369.6, 522.7, 540.0, 800.0)
 
@@ -411,8 +413,9 @@ def export_audio(
         wf.setframerate(sr)
         wf.writeframes(pcm.tobytes())
     if out_mp3:
+        ffmpeg_bin = require_executable("ffmpeg", "encoding the mastered MP3")
         subprocess.run(
-            ["ffmpeg", "-y", "-i", out_wav, "-c:a", "libmp3lame", "-q:a", "2", out_mp3],
+            [ffmpeg_bin, "-y", "-i", out_wav, "-c:a", "libmp3lame", "-q:a", "2", out_mp3],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
