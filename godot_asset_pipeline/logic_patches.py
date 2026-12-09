@@ -58,11 +58,12 @@ def scan_installed_patches(
         USER_PATCH_ROOT,
     ),
     include_garageband: bool = False,
+    include_legacy: bool = False,
 ) -> dict[str, Any]:
     """Scan local Logic Pro / Creator Studio `.patch` directories into a catalog dict.
 
     By default, excludes GarageBand-only folders/patches (`z01*` prefix or ` GB`
-    suffix) that Logic Pro hides from its native Library browser.
+    suffix) and `z_Legacy` folders so only native Studio & Essentials patches remain.
     """
     patches: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -83,6 +84,8 @@ def scan_installed_patches(
             if not include_garageband and (
                 any(part.startswith("z01") for part in parts) or parts[-1].endswith(" GB")
             ):
+                continue
+            if not include_legacy and any(part == "z_Legacy" for part in parts):
                 continue
             seen.add(rel)
             patches.append(
@@ -256,8 +259,8 @@ def suggest_logic_mapping(
     if lead_synth == "karplus_strong":
         rows.append({
             "track": "lead",
-            "patch": _pick_verified(["z_Legacy -> World -> Percussion -> Caribbean Steel Drums"], cat),
-            "alt": _pick_verified(["Mallet -> Marimba"], cat),
+            "patch": _pick_verified(["Mallet -> Marimba"], cat),
+            "alt": _pick_verified(["Synthesizer -> Pad -> Steel Dreams"], cat),
         })
     else:
         rows.append({

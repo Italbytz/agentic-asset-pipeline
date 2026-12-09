@@ -10,4 +10,4 @@
 | `drums_hats` | `Drums & Percussion -> Electronic Drums -> 808 Flex` | `Drums & Percussion -> Acoustic Drums -> Slow Jam` |
 | `bass` | `Synthesizer -> EDM Bass -> Subby Bass` | `Bass -> Fingerstyle Bass` |
 | `pad` | `Keyboard -> Organ -> Bebop Organ` | `Vintage B3 Organ -> Bluesy` |
-| `lead` | `z_Legacy -> World -> Percussion -> Caribbean Steel Drums` | `Mallet -> Marimba` |
+| `lead` | `Mallet -> Marimba` | `Synthesizer -> Pad -> Steel Dreams` |
