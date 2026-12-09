@@ -298,6 +298,19 @@ def _drum_subtrack(pitch: int) -> str:
     return "drums_perc"
 
 
+def _default_drum_kit_for_name(path: str) -> int:
+    name = os.path.basename(path).lower()
+    if any(name.startswith(p) for p in ("bach_", "beethoven_", "bizet_", "grieg_", "mozart_", "mussorgsky_", "saint_saens_", "satie_", "tchaikovsky_")):
+        return 48  # Orchestra Kit
+    if any(k in name for k in ("rock", "stadium", "dirt", "battle")):
+        return 16  # Power Kit
+    if any(k in name for k in ("jazz", "lounge")):
+        return 32  # Jazz Kit
+    if any(k in name for k in ("techno", "synthwave", "outrun", "cyber", "eurobeat", "dnb", "electro", "dancehall", "industrial", "hurry", "demo_modern", "neon", "orbital")):
+        return 25  # TR-808 / Analog Kit
+    return 0
+
+
 def split_midi_for_logic(in_mid: str, out_mid: str | None = None) -> list[str]:
     """Rewrite a MIDI file as Format-1 with drums split into kick/snare/hats/perc/fx.
 
@@ -364,11 +377,18 @@ def split_midi_for_logic(in_mid: str, out_mid: str | None = None) -> list[str]:
         track_names.append("tempo")
 
     first_drum = True
+    has_drum_prog = any((m[0] & 0xF0) == 0xC0 for _, m in drum_ctrl)
+    default_kit = _default_drum_kit_for_name(in_mid)
     for dname in ("drums_kick", "drums_snare", "drums_hats", "drums_perc", "drums_fx"):
         evs = drum_tracks[dname]
         if _has_notes(evs):
+            prefix: list[tuple[int, bytes]] = []
+            if not has_drum_prog and default_kit != 0:
+                prefix.append((0, bytes([0xC9, default_kit])))
             if first_drum and drum_ctrl:
-                evs = drum_ctrl + evs
+                prefix.extend(drum_ctrl)
+            if prefix:
+                evs = prefix + evs
             first_drum = False
             encoded.append(_encode_trk(dname, evs))
             track_names.append(dname)

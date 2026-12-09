@@ -526,16 +526,17 @@ def export_track_midi(
     lead_notes = patterns.get("lead", [])
 
     # Use GM programs < 96 so Logic Pro maps every track to a Software Instrument
-    bass_prog = 33 if bass_synth == "karplus_strong" else 38
+    bass_prog = 33 if bass_synth == "karplus_strong" else 39
     pad_prog = 16 if pad_synth == "drawbar_organ" else 89
     lead_prog = 12 if inst.get("lead", {}).get("synth") == "karplus_strong" else 80
+    drum_kit = 24 if drum_style in ("one_drop", "breakbeat") else 25
 
     if split_drums:
         tracks: dict[str, list[tuple[int, bytes]]] = {
-            "drums_kick": [],
-            "drums_snare": [],
-            "drums_hats": [],
-            "drums_fx": [],
+            "drums_kick": [(0, bytes([0xC9, drum_kit]))],
+            "drums_snare": [(0, bytes([0xC9, drum_kit]))],
+            "drums_hats": [(0, bytes([0xC9, drum_kit]))],
+            "drums_fx": [(0, bytes([0xC9, drum_kit]))],
             "bass_sub": [(0, bytes([0xC5, 38]))],
             "bass": [(0, bytes([0xC1, bass_prog]))],
             "pad": [(0, bytes([0xC2, pad_prog]))],
@@ -544,7 +545,7 @@ def export_track_midi(
         }
     else:
         tracks = {
-            "drums": [],
+            "drums": [(0, bytes([0xC9, drum_kit]))],
             "bass": [(0, bytes([0xC1, bass_prog]))],
             "pad": [(0, bytes([0xC2, pad_prog]))],
             "arp": [(0, bytes([0xC3, 81]))],
