@@ -11,9 +11,11 @@ import argparse
 import os
 import shutil
 import subprocess
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+
+from .dependencies import require_executable
 
 CAPTURE_ENTRY_SHOT_GD = """extends Node
 
@@ -64,7 +66,7 @@ def _render_capture_host_tscn(script_res_path: str) -> str:
 
 
 @contextmanager
-def _ensure_capture_host(project_dir: Path) -> Iterator[str]:
+def _ensure_capture_host(project_dir: Path) -> Generator[str, None, None]:
     """Return a `res://` host scene path, creating a temporary one if needed."""
     existing = project_dir / "tools" / "capture_host.tscn"
     if existing.is_file():
@@ -97,10 +99,16 @@ def capture_scene_shot(
     proj = Path(project_dir).resolve()
     out_path = Path(out_png).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    godot_executable = require_executable(
+        "godot",
+        "capturing Godot screenshots",
+        override=godot_bin,
+        env_var="GODOT_BIN",
+    )
 
     with _ensure_capture_host(proj) as host_res:
         cmd = [
-            godot_bin,
+            godot_executable,
             "--path",
             str(proj),
             host_res,
