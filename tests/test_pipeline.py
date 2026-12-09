@@ -9,7 +9,13 @@ from pathlib import Path
 
 import numpy as np
 
-from godot_asset_pipeline import add_midi_note, normalize_wav, write_ppm
+from godot_asset_pipeline import (
+    add_midi_note,
+    dsp_mastering,
+    normalize_wav,
+    write_ppm,
+)
+from godot_asset_pipeline import generate_arcade_loop, midi_master, stem_master
 from godot_asset_pipeline.audio import _vlq
 
 
@@ -48,6 +54,18 @@ class TestGodotAssetPipeline(unittest.TestCase):
             data = ppm.read_bytes()
             self.assertTrue(data.startswith(b"P6\n3 2\n255\n"))
             self.assertEqual(len(data), len(b"P6\n3 2\n255\n") + 2 * 3 * 3)
+
+    def test_dsp_mastering_and_cli_modules(self) -> None:
+        buf = np.zeros((2, 44100), dtype=np.float64)
+        rng = np.random.default_rng(0)
+        kick = dsp_mastering.synth_kick(44100, rng)
+        dsp_mastering.place_stereo(buf, kick, 0.0, 44100, gain=0.8)
+        limited = dsp_mastering.master_limit(buf)
+        self.assertEqual(limited.shape, (2, 44100))
+        self.assertLessEqual(float(np.max(np.abs(limited))), 1.0)
+        self.assertIn("neon_arcade", generate_arcade_loop.PRESETS)
+        self.assertTrue(callable(midi_master.main))
+        self.assertTrue(callable(stem_master.main))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,30 @@
+# Godot Asset Pipeline (`godot_asset_pipeline`)
+
+Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmpeg`, Normal-Maps sowie wiederverwendbare Python/NumPy-Synthese- und Studio-Mastering-Pipeline, inspiriert von *ORBITAL CANTICLE*).
+
+## Module
+
+- **`audio.py` & `textures.py`**:
+  - Basis-Helpers für SoundFont-Erkennung (`find_soundfont`), MIDI-Note-Bau (`add_midi_note`), WAV-Normalisierung (`normalize_wav`), `render_midi_loop`, `save_dsp_ogg` sowie Normal-Map-/PPM-Export (`generate_normal_map`, `write_ppm`).
+- **`dsp_mastering.py`**:
+  - Synthese-Bausteine: `synth_supersaw`, `synth_fm_lead`, `synth_pluck`, `synth_kick`, `synth_snare`, `synth_hat`
+  - Studio-DSP: `stft_filter` (Overlap-Add), `pingpong_delay`, `sidechain_duck`, `make_stereo_reverb_ir` + `fft_convolve`, `master_limit` (`tanh`-Soft-Clipping)
+  - Analyse & Export: `analyse_bands` (60 fps RMS/Low/Mid/High), `export_audio` (WAV + `ffmpeg` MP3)
+- **`generate_arcade_loop.py`** (CLI: `arcade-loop`):
+  - Rendert Tracks **2× hintereinander** und schneidet exakt die **zweite Hälfte** aus (*2×-Loop-Trick*), sodass Hall- und Delay-Fahnen nahtlos loopen.
+  - Beispiel:
+    ```bash
+    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
+    ```
+- **`midi_master.py`** (CLI: `midi-master` – Hybrid MIDI + SoundFont + NumPy-DSP):
+  - Zerlegt eine `.mid`-Datei in Stems (`drums`, `bass`, `pad`, `lead`), rendert diese trocken via `fluidsynth` + SoundFont (`find_soundfont()`) und veredelt sie mit STFT-Filter, Ping-Pong-Delay, Kick-Sidechain-Ducking, FFT-Faltungshall und 2×-Loop-Schnitt.
+  - Beispiel:
+    ```bash
+    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.midi_master path/to/track.mid --out-dir /tmp/out
+    ```
+- **`stem_master.py`** (CLI: `stem-master` – Logic Pro / DAW Stems + NumPy-DSP):
+  - Nimmt einen Ordner mit gebouncten Einzel-Stems (`drums.wav`, `bass.wav`, `pad.wav`, `lead.wav` – inkl. 24-bit/48kHz Logic-Pro-Bounces), erkennt Kicks per `--midi` oder Sub-Bass-Transienten und wendet Sidechain-Ducking, STFT-Filter, Ping-Pong-Delay, FFT-Faltungshall & `tanh`-Mastering an.
+  - Beispiel:
+    ```bash
+    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
+    ```
