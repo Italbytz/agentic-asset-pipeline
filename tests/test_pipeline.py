@@ -78,6 +78,9 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertTrue(len(rim) > 0)
         shaped = dsp_mastering.mid_side_shape(org, 44100)
         self.assertEqual(shaped.shape, (2, 4410))
+        loop = np.stack([np.linspace(-0.4, 0.2, 1000), np.linspace(0.6, -0.1, 1000)])
+        repaired = dsp_mastering.repair_loop_seam(loop, 1000, fade_ms=10.0)
+        self.assertTrue(np.allclose(repaired[:, 0], repaired[:, -1]))
 
     def test_blender_helpers_outside_blender(self) -> None:
         with self.assertRaises(RuntimeError):
@@ -171,6 +174,75 @@ class TestGodotAssetPipeline(unittest.TestCase):
             raw = mid_p.read_bytes()
             self.assertTrue(raw.startswith(b"MThd\x00\x00\x00\x06\x00\x01"))
             self.assertIn(b"drums_kick", raw)
+
+    def test_breakbeat_audio_and_midi_drum_parity(self) -> None:
+        import json
+
+        spec = {
+            "meta": {"title": "Breakbeat", "bpm": 120, "bars": 2, "seed": 7},
+            "instruments": {
+                "drums": {"style": "breakbeat"},
+                "bass": {"synth": "none"},
+                "pad": {"synth": "none"},
+                "arp": {"enabled": False},
+                "lead": {"synth": "none"},
+            },
+            "patterns": {"chords": [[[60, 64, 67], 36]], "lead": []},
+            "dsp": {"delay_beats": 0.0, "reverb_mix": 0.0, "sidechain_depth": 0.0},
+        }
+        audio, timeline = track_spec.render_track_spec(spec, sr=8000)
+        repeated, _ = track_spec.render_track_spec(spec, sr=8000)
+        self.assertTrue(np.array_equal(audio, repeated))
+        self.assertTrue(np.allclose(audio[:, 0], audio[:, -1], atol=1e-12))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_path = Path(tmp) / "breakbeat.track.json"
+            midi_path = Path(tmp) / "breakbeat.mid"
+            spec_path.write_text(json.dumps(spec), encoding="utf-8")
+            track_spec.export_track_midi(spec_path, midi_path)
+            _, events = midi_master.parse_midi(str(midi_path))
+
+        kick_ticks = [
+            ev["tick"]
+            for ev in events
+            if ev["kind"] == "midi"
+            and ev["status"] == 0x99
+            and ev["data"][0] == 36
+            and ev["data"][1] > 0
+        ]
+        snare_ticks = [
+            ev["tick"]
+            for ev in events
+            if ev["kind"] == "midi"
+            and ev["status"] == 0x99
+            and ev["data"][0] == 38
+            and ev["data"][1] > 0
+        ]
+        self.assertEqual(
+            kick_ticks,
+            [round(t * 480.0 / 0.5) for t in timeline["kicks"]],
+        )
+        self.assertEqual(len(snare_ticks), 6)
+
+    def test_track_spec_validation_reports_unsupported_values(self) -> None:
+        invalid_style = {
+            "meta": {"bpm": 120, "bars": 1},
+            "instruments": {"drums": {"style": "mystery"}},
+            "patterns": {"chords": [[[60], 36]]},
+        }
+        with self.assertRaisesRegex(
+            track_spec.TrackSpecError, r"instruments\.drums\.style"
+        ):
+            track_spec.render_track_spec(invalid_style, sr=8000)
+
+        invalid_note = {
+            "meta": {"bpm": 120, "bars": 1},
+            "patterns": {"chords": [[[60], 36]], "lead": [[0, 0.0, 128, 1.0]]},
+        }
+        with self.assertRaisesRegex(
+            track_spec.TrackSpecError, r"patterns\.lead\[0\]\[2\]"
+        ):
+            track_spec.validate_track_spec(invalid_note)
 
     def test_logic_patch_catalog_lookup(self) -> None:
         cat = logic_patches.load_patch_catalog()
