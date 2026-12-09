@@ -195,8 +195,8 @@ def suggest_logic_mapping(
     else:
         rows.append({
             "track": "drums_kick",
-            "patch": _pick_verified(["Drums & Percussion -> Electronic Drums -> Arcade Frenzy"], cat),
-            "alt": _pick_verified(["Drums & Percussion -> Electronic Drums -> 808 Flex"], cat),
+            "patch": _pick_verified(["Drums & Percussion -> Electronic Drums -> Roland TR-909"], cat),
+            "alt": _pick_verified(["Drums & Percussion -> Electronic Drums -> Tough Kit"], cat),
         })
         rows.append({
             "track": "drums_snare",
@@ -395,8 +395,8 @@ def suggest_midi_logic_mapping(
         "drums_kick": (
             ["Drums & Percussion -> Acoustic Drums -> Four on the Floor"]
             if is_classical
-            else ["Drums & Percussion -> Electronic Drums -> Arcade Frenzy"],
-            ["Drums & Percussion -> Electronic Drums -> 808 Flex"],
+            else ["Drums & Percussion -> Electronic Drums -> Roland TR-909"],
+            ["Drums & Percussion -> Electronic Drums -> Tough Kit"],
         ),
         "drums_snare": (
             ["Drums & Percussion -> Acoustic Drums -> Four on the Floor"]
