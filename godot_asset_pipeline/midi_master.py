@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import struct
 import subprocess
 import tempfile
@@ -25,6 +24,7 @@ import numpy as np
 
 from . import dsp_mastering as dsp
 from .audio import find_soundfont
+from .dependencies import require_executable
 
 
 def _read_vlq(data: bytes, pos: int) -> tuple[int, int]:
@@ -229,8 +229,7 @@ def _split_conflicting_tracks(evs: list[dict]) -> list[list[dict]]:
 
 
 def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2x: bool = True) -> dict:
-    if not shutil.which("fluidsynth"):
-        raise RuntimeError("fluidsynth binary not found in PATH")
+    fluidsynth_bin = require_executable("fluidsynth", "rendering MIDI stems")
     sf2 = sf2_path or find_soundfont()
     if not sf2:
         raise RuntimeError(
@@ -259,7 +258,7 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
                 wav_stem = os.path.join(tmp, f"{role}_{idx}.wav")
                 write_midi_stem(tpqn, chunk_evs, mid_stem, loop_2x, max_tick)
                 subprocess.run(
-                    ["fluidsynth", "-ni", "-R", "0", "-C", "0", "-g", "1.0", "-F", wav_stem, "-r", str(sr), sf2, mid_stem],
+                    [fluidsynth_bin, "-ni", "-R", "0", "-C", "0", "-g", "1.0", "-F", wav_stem, "-r", str(sr), sf2, mid_stem],
                     check=True,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
