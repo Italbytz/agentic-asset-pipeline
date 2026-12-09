@@ -117,6 +117,101 @@ def synth_fm_lead(freq: float, dur: float, sr: int, bright: float = 1.0) -> np.n
     return sig * env
 
 
+def synth_rimshot(sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize a crisp wooden rimshot / sidestick transient."""
+    t = np.arange(int(0.11 * sr)) / sr
+    wood = (
+        np.sin(2.0 * np.pi * 430.0 * t) * np.exp(-t * 48.0) * 0.65
+        + np.sin(2.0 * np.pi * 1680.0 * t) * np.exp(-t * 95.0) * 0.45
+    )
+    click = rng.standard_normal(len(t)) * np.exp(-t * 160.0) * 0.35
+    return np.tanh(1.6 * (wood + click)) * 0.85
+
+
+def synth_karplus_strong(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator,
+    damping: float = 0.996,
+    brightness: float = 0.5,
+    strike_mix: float = 0.25,
+) -> np.ndarray:
+    """Synthesize an organic plucked/mallet tone via Karplus-Strong physical modeling."""
+    n_samples = max(2, int(dur * sr))
+    period = max(2, int(round(sr / max(20.0, freq))))
+    buf = rng.uniform(-1.0, 1.0, period).astype(np.float64)
+    buf -= np.mean(buf)
+    if strike_mix > 0.0:
+        tp = np.arange(period) / sr
+        harmonic = np.sin(2.0 * np.pi * freq * tp) + 0.4 * np.sin(4.0 * np.pi * freq * tp)
+        buf = (1.0 - strike_mix) * buf + strike_mix * harmonic
+
+    out = np.empty(n_samples, dtype=np.float64)
+    b0 = float(np.clip(brightness, 0.05, 0.95))
+    b1 = 1.0 - b0
+    prev = buf[-1]
+    idx = 0
+    for i in range(n_samples):
+        cur = buf[idx]
+        out[i] = cur
+        nxt = damping * (b0 * cur + b1 * prev)
+        buf[idx] = nxt
+        prev = cur
+        idx = (idx + 1) % period
+
+    t = np.arange(n_samples) / sr
+    env = np.clip(t / 0.003, 0.0, 1.0) * np.clip((dur - t) / 0.03, 0.0, 1.0)
+    return out * env
+
+
+def synth_drawbar_organ(
+    freq: float,
+    dur: float,
+    sr: int,
+    drawbars: tuple[float, ...] = (0.8, 0.4, 0.9, 0.6, 0.0, 0.4, 0.0, 0.0, 0.2),
+    chorus_rate: float = 5.5,
+    chorus_depth: float = 0.0025,
+) -> np.ndarray:
+    """Synthesize a stereo 9-drawbar Hammond-style organ with subtle Leslie chorus."""
+    n = max(2, int(dur * sr))
+    t = np.arange(n) / sr
+    ratios = (0.5, 1.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
+    lfo_l = 1.0 + chorus_depth * np.sin(2.0 * np.pi * chorus_rate * t)
+    lfo_r = 1.0 + chorus_depth * np.sin(2.0 * np.pi * chorus_rate * t + np.pi * 0.65)
+    ph_l = 2.0 * np.pi * np.cumsum(freq * lfo_l) / sr
+    ph_r = 2.0 * np.pi * np.cumsum(freq * lfo_r) / sr
+
+    sig_l = np.zeros(n, dtype=np.float64)
+    sig_r = np.zeros(n, dtype=np.float64)
+    weight_sum = sum(abs(w) for w in drawbars) or 1.0
+    for ratio, weight in zip(ratios, drawbars):
+        if weight != 0.0:
+            sig_l += weight * np.sin(ratio * ph_l)
+            sig_r += weight * np.sin(ratio * ph_r)
+
+    env = np.clip(t / 0.006, 0.0, 1.0) * np.clip((dur - t) / 0.03, 0.0, 1.0)
+    return np.stack([sig_l, sig_r]) * (env / weight_sum)
+
+
+def synth_sub_bass(
+    freq: float,
+    dur: float,
+    sr: int,
+    warmth: float = 0.35,
+    release_s: float = 0.06,
+) -> np.ndarray:
+    """Synthesize a deep mono sub-bass with tanh-warmed upper harmonics."""
+    n = max(2, int(dur * sr))
+    t = np.arange(n) / sr
+    ph = 2.0 * np.pi * freq * t
+    sub = np.sin(ph)
+    over = np.tanh(2.2 * (np.sin(2.0 * ph) * 0.65 + np.sin(3.0 * ph) * 0.35))
+    sig = (1.0 - warmth) * sub + warmth * over * np.exp(-t * 6.0)
+    env = np.clip(t / 0.004, 0.0, 1.0) * np.clip((dur - t) / max(0.005, release_s), 0.0, 1.0)
+    return sig * env
+
+
 def stft_filter(
     x: np.ndarray,
     sr: int,
@@ -219,6 +314,21 @@ def master_limit(stereo: np.ndarray, drive: float = 1.5, peak: float = 0.89) -> 
     normed = stereo / (np.max(np.abs(stereo)) + 1e-9)
     warm = np.tanh(normed * drive) / np.tanh(drive)
     return warm * (peak / (np.max(np.abs(warm)) + 1e-9))
+
+
+def mid_side_shape(
+    stereo: np.ndarray,
+    sr: int,
+    mono_below_hz: float = 130.0,
+    side_width: float = 1.25,
+) -> np.ndarray:
+    """Center low frequencies in mono while widening upper stereo side energy."""
+    mid = 0.5 * (stereo[0] + stereo[1])
+    side = 0.5 * (stereo[0] - stereo[1])
+    freqs = np.fft.rfftfreq(len(side), 1.0 / sr)
+    hp_mask = (freqs >= mono_below_hz).astype(np.float64)
+    side_hp = np.fft.irfft(np.fft.rfft(side) * hp_mask, n=len(side)) * side_width
+    return np.stack([mid + side_hp, mid - side_hp])
 
 
 def analyse_bands(stereo: np.ndarray, sr: int, dur: float, fps: float = 60.0) -> dict:

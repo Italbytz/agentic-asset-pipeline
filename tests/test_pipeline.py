@@ -68,6 +68,17 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertTrue(callable(midi_master.main))
         self.assertTrue(callable(stem_master.main))
 
+        ks = dsp_mastering.synth_karplus_strong(440.0, 0.1, 44100, rng)
+        org = dsp_mastering.synth_drawbar_organ(261.63, 0.1, 44100)
+        sub = dsp_mastering.synth_sub_bass(65.41, 0.1, 44100)
+        rim = dsp_mastering.synth_rimshot(44100, rng)
+        self.assertEqual(ks.shape, (4410,))
+        self.assertEqual(org.shape, (2, 4410))
+        self.assertEqual(sub.shape, (4410,))
+        self.assertTrue(len(rim) > 0)
+        shaped = dsp_mastering.mid_side_shape(org, 44100)
+        self.assertEqual(shaped.shape, (2, 4410))
+
     def test_blender_helpers_outside_blender(self) -> None:
         with self.assertRaises(RuntimeError):
             blender.clear_scene()
