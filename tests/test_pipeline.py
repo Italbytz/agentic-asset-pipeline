@@ -6,14 +6,17 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 from godot_asset_pipeline import (
     add_midi_note,
     blender,
+    dependencies,
     dsp_mastering,
     normalize_wav,
+    save_dsp_ogg,
     write_ppm,
 )
 from godot_asset_pipeline import generate_arcade_loop, logic_patches, midi_master, qa, stem_master, track_spec
@@ -243,6 +246,42 @@ class TestGodotAssetPipeline(unittest.TestCase):
             track_spec.TrackSpecError, r"patterns\.lead\[0\]\[2\]"
         ):
             track_spec.validate_track_spec(invalid_note)
+
+    def test_dependency_diagnostics_are_actionable(self) -> None:
+        with patch("godot_asset_pipeline.dependencies.shutil.which", return_value=None):
+            status = dependencies.dependency_status("ffmpeg")
+            self.assertFalse(status.available)
+            self.assertIn("Install", status.install_hint)
+            with self.assertRaisesRegex(
+                dependencies.MissingDependencyError,
+                r"Missing ffmpeg.*encoding Ogg",
+            ):
+                dependencies.require_executable("ffmpeg", "encoding Ogg")
+
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "missing.ogg"
+                with self.assertRaises(dependencies.MissingDependencyError):
+                    save_dsp_ogg(out, np.zeros(100))
+                self.assertFalse(out.exists())
+
+        with patch.dict("os.environ", {"ARCADE_SF2": "/missing/font.sf2"}, clear=False):
+            soundfont = dependencies.dependency_status("soundfont")
+            self.assertFalse(soundfont.available)
+            self.assertIn("missing file", soundfont.error or "")
+
+    def test_doctor_cli_filters_features(self) -> None:
+        with patch(
+            "godot_asset_pipeline.dependencies.dependency_status",
+            side_effect=lambda name: dependencies.DependencyStatus(
+                name=name,
+                available=name == "ffmpeg",
+                location="/tmp/ffmpeg" if name == "ffmpeg" else None,
+                purpose="test dependency",
+                install_hint="install it",
+            ),
+        ):
+            self.assertEqual(dependencies.main(["--feature", "audio", "--strict"]), 0)
+            self.assertEqual(dependencies.main(["--feature", "midi", "--strict"]), 1)
 
     def test_logic_patch_catalog_lookup(self) -> None:
         cat = logic_patches.load_patch_catalog()
