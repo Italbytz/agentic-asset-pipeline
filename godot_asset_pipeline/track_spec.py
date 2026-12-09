@@ -491,12 +491,14 @@ def export_track_midi(
     track_json: str | Path,
     out_mid: str | Path,
     split_drums: bool = True,
+    per_track_drum_kits: bool = False,
 ) -> Path:
     """Export any `*.track.json` as a Logic-Pro-compliant Format-1 Multi-Track MIDI.
 
     When `split_drums` is True (default), drums are split into separate tracks
     (`drums_kick`, `drums_snare`, `drums_hats`, `drums_fx`) and sustained sub-bass
-    into `bass_sub` so Logic Pro can assign distinct instruments/FX per element.
+    into `bass_sub`. Set `per_track_drum_kits=True` for a Logic-Pro-only MIDI where
+    each drum track carries a distinct GM Drum Kit Program Change (not FluidSynth-safe).
     """
     spec = json.loads(Path(track_json).read_text(encoding="utf-8"))
     meta = spec["meta"]
@@ -532,11 +534,15 @@ def export_track_midi(
     drum_kit = 24 if drum_style in ("one_drop", "breakbeat") else 25
 
     if split_drums:
+        kick_kit = drum_kit
+        snare_kit = 24 if per_track_drum_kits else drum_kit
+        hats_kit = 16 if per_track_drum_kits else drum_kit
+        fx_kit = 48 if per_track_drum_kits else drum_kit
         tracks: dict[str, list[tuple[int, bytes]]] = {
-            "drums_kick": [(0, bytes([0xC9, drum_kit]))],
-            "drums_snare": [(0, bytes([0xC9, drum_kit]))],
-            "drums_hats": [(0, bytes([0xC9, drum_kit]))],
-            "drums_fx": [(0, bytes([0xC9, drum_kit]))],
+            "drums_kick": [(0, bytes([0xC9, kick_kit]))],
+            "drums_snare": [(0, bytes([0xC9, snare_kit]))],
+            "drums_hats": [(0, bytes([0xC9, hats_kit]))],
+            "drums_fx": [(0, bytes([0xC9, fx_kit]))],
             "bass_sub": [(0, bytes([0xC5, 38]))],
             "bass": [(0, bytes([0xC1, bass_prog]))],
             "pad": [(0, bytes([0xC2, pad_prog]))],
