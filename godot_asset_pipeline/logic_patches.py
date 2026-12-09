@@ -271,8 +271,8 @@ def suggest_logic_mapping(
     else:
         rows.append({
             "track": "lead",
-            "patch": _pick_verified(["Synthesizer -> Lead -> Mainroom Saw Lead"], cat),
-            "alt": _pick_verified(["Synthesizer -> Lead -> Glass Reflection Lead"], cat),
+            "patch": _pick_verified(["Synthesizer -> Lead -> Big Wave Lead"], cat),
+            "alt": _pick_verified(["Synthesizer -> Lead -> Saturn Lead"], cat),
         })
     return rows
 
@@ -342,7 +342,7 @@ def _gm_to_logic_candidates(prog: int, is_classical: bool) -> tuple[list[str], l
     if 72 <= prog <= 79:
         return ["Keyboard -> Mellotron -> Mellotron Flute"], ["Brass & Woodwind -> Studio Horns -> Single Instruments -> Studio Alto Sax 1"], note
     if 80 <= prog <= 87:
-        return ["Synthesizer -> Lead -> Mainroom Saw Lead"], ["Synthesizer -> Lead -> Glass Reflection Lead"], note
+        return ["Synthesizer -> Lead -> Big Wave Lead"], ["Synthesizer -> Lead -> Saturn Lead"], note
     if 88 <= prog <= 95:
         return ["Synthesizer -> Pad -> Analog Poly Ensemble"], ["Synthesizer -> Pad -> Analog Waves"], note
     if prog == 107:

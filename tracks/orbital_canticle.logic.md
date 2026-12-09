@@ -13,4 +13,4 @@
 | `bass` | `Synthesizer -> Bass -> Big Saw Bass` | `Synthesizer -> Bass -> Deep Sub Bass` |
 | `pad` | `Synthesizer -> Pad -> Analog Poly Ensemble` | `Synthesizer -> Pad -> Analog Waves` |
 | `arp` | `Synthesizer -> Plucked -> Drop Saw Pluck` | `Synthesizer -> Plucked -> Future Rave Pluck` |
-| `lead` | `Synthesizer -> Lead -> Mainroom Saw Lead` | `Synthesizer -> Lead -> Glass Reflection Lead` |
+| `lead` | `Synthesizer -> Lead -> Big Wave Lead` | `Synthesizer -> Lead -> Saturn Lead` |
