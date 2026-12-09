@@ -14,19 +14,19 @@ Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmp
   - Rendert Tracks **2× hintereinander** und schneidet exakt die **zweite Hälfte** aus (*2×-Loop-Trick*), sodass Hall- und Delay-Fahnen nahtlos loopen.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
+    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
     ```
 - **`midi_master.py`** (CLI: `midi-master` – Hybrid MIDI + SoundFont + NumPy-DSP):
   - Zerlegt eine `.mid`-Datei in Stems (`drums`, `bass`, `pad`, `lead`), rendert diese trocken via `fluidsynth` + SoundFont (`find_soundfont()`) und veredelt sie mit STFT-Filter, Ping-Pong-Delay, Kick-Sidechain-Ducking, FFT-Faltungshall und 2×-Loop-Schnitt.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.midi_master path/to/track.mid --out-dir /tmp/out
+    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.midi_master path/to/track.mid --out-dir /tmp/out
     ```
 - **`stem_master.py`** (CLI: `stem-master` – Logic Pro / DAW Stems + NumPy-DSP):
   - Nimmt einen Ordner mit gebouncten Einzel-Stems (`drums.wav`, `bass.wav`, `pad.wav`, `lead.wav` – inkl. 24-bit/48kHz Logic-Pro-Bounces), erkennt Kicks per `--midi` oder Sub-Bass-Transienten und wendet Sidechain-Ducking, STFT-Filter, Ping-Pong-Delay, FFT-Faltungshall & `tanh`-Mastering an.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
+    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
     ```
 - **`blender.py`** (Shared Headless Blender `bpy`-Helpers):
   - Zentrale Bausteine für prozedurale 3D-Assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` kompatibel mit Blender 3.x/4.x, `export_glb`).
@@ -34,5 +34,5 @@ Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmp
   - Erstellt GPU-Screenshots beliebiger Godot-Szenen (`--scene res://main.tscn`) oder ganzer Galerie-Einträge (`--gallery` für `entries/*/main.tscn`), ohne das Zielprojekt dauerhaft zu verändern.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.qa --project path/to/project --gallery --out /tmp/shots
+    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.qa --project path/to/project --gallery --out /tmp/shots
     ```
