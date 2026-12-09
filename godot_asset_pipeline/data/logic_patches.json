@@ -1,0 +1,1565 @@
+{
+  "patch_count": 217,
+  "sound_packs": [
+    "com.apple.pkg.LogicPro_AppStore_CS",
+    "com.apple.pkg.MAContent10_AssetPack_0048_AlchemyPadsDigitalHolyGhost",
+    "com.apple.pkg.MAContent10_AssetPack_0310_UB_DrumMachineDesignerGB",
+    "com.apple.pkg.MAContent10_AssetPack_0312_UB_UltrabeatKitsGBLogic",
+    "com.apple.pkg.MAContent10_AssetPack_0314_AppleLoopsHipHop1",
+    "com.apple.pkg.MAContent10_AssetPack_0315_AppleLoopsElectroHouse1",
+    "com.apple.pkg.MAContent10_AssetPack_0316_AppleLoopsDubstep1",
+    "com.apple.pkg.MAContent10_AssetPack_0317_AppleLoopsModernRnB1",
+    "com.apple.pkg.MAContent10_AssetPack_0320_AppleLoopsChillwave1",
+    "com.apple.pkg.MAContent10_AssetPack_0321_AppleLoopsIndieDisco",
+    "com.apple.pkg.MAContent10_AssetPack_0322_AppleLoopsDiscoFunk1",
+    "com.apple.pkg.MAContent10_AssetPack_0323_AppleLoopsVintageBreaks",
+    "com.apple.pkg.MAContent10_AssetPack_0324_AppleLoopsBluesGarage",
+    "com.apple.pkg.MAContent10_AssetPack_0325_AppleLoopsGarageBand1",
+    "com.apple.pkg.MAContent10_AssetPack_0354_EXS_PianoSteinway",
+    "com.apple.pkg.MAContent10_AssetPack_0357_EXS_BassAcousticUprightJazz",
+    "com.apple.pkg.MAContent10_AssetPack_0358_EXS_BassElectricFingerStyle",
+    "com.apple.pkg.MAContent10_AssetPack_0371_EXS_GuitarsAcoustic",
+    "com.apple.pkg.MAContent10_AssetPack_0375_EXS_GuitarsVintageStrat",
+    "com.apple.pkg.MAContent10_AssetPack_0482_EXS_OrchWoodwindAltoSax",
+    "com.apple.pkg.MAContent10_AssetPack_0484_EXS_OrchWoodwindClarinetSolo",
+    "com.apple.pkg.MAContent10_AssetPack_0487_EXS_OrchWoodwindFluteSolo",
+    "com.apple.pkg.MAContent10_AssetPack_0491_EXS_OrchBrass",
+    "com.apple.pkg.MAContent10_AssetPack_0509_EXS_StringsEnsemble",
+    "com.apple.pkg.MAContent10_AssetPack_0536_DrummerClapsCowbell",
+    "com.apple.pkg.MAContent10_AssetPack_0537_DrummerShaker",
+    "com.apple.pkg.MAContent10_AssetPack_0538_DrummerSticks",
+    "com.apple.pkg.MAContent10_AssetPack_0539_DrummerTambourine",
+    "com.apple.pkg.MAContent10_AssetPack_0540_PlugInSettingsGB",
+    "com.apple.pkg.MAContent10_AssetPack_0554_AppleLoopsDiscoFunk2",
+    "com.apple.pkg.MAContent10_AssetPack_0557_IRsSharedAUX",
+    "com.apple.pkg.MAContent10_AssetPack_0560_LTPBasicPiano1",
+    "com.apple.pkg.MAContent10_AssetPack_0593_DrummerSoCalGBLogic",
+    "com.apple.pkg.MAContent10_AssetPack_0597_LTPChordTrainer",
+    "com.apple.pkg.MAContent10_AssetPack_0598_LTPBasicGuitar1",
+    "com.apple.pkg.MAContent10_AssetPack_0615_GBLogicAlchemyEssentials",
+    "com.apple.pkg.MAContent10_AssetPack_0637_AppleLoopsDrummerKyle",
+    "com.apple.pkg.MAContent10_AssetPack_0646_AppleLoopsDrummerElectronic",
+    "com.apple.pkg.MAContent10_AssetPack_0806_PlugInSettingsGBLogic"
+  ],
+  "patches": [
+    {
+      "name": "Fingerstyle Bass",
+      "category": "Bass",
+      "subcategory": "",
+      "library_path": "Bass -> Fingerstyle Bass",
+      "source": "system"
+    },
+    {
+      "name": "Liverpool Bass",
+      "category": "Bass",
+      "subcategory": "",
+      "library_path": "Bass -> Liverpool Bass",
+      "source": "system"
+    },
+    {
+      "name": "Muted Bass",
+      "category": "Bass",
+      "subcategory": "",
+      "library_path": "Bass -> Muted Bass",
+      "source": "system"
+    },
+    {
+      "name": "Picked Bass",
+      "category": "Bass",
+      "subcategory": "",
+      "library_path": "Bass -> Picked Bass",
+      "source": "system"
+    },
+    {
+      "name": "Stinger Bass",
+      "category": "Bass",
+      "subcategory": "",
+      "library_path": "Bass -> Stinger Bass",
+      "source": "system"
+    },
+    {
+      "name": "Upright Studio Bass",
+      "category": "Bass",
+      "subcategory": "",
+      "library_path": "Bass -> Upright Studio Bass",
+      "source": "system"
+    },
+    {
+      "name": "Bluebird",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Bluebird",
+      "source": "system"
+    },
+    {
+      "name": "Brooklyn",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Brooklyn",
+      "source": "system"
+    },
+    {
+      "name": "Detroit Garage",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Detroit Garage",
+      "source": "system"
+    },
+    {
+      "name": "East Bay",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> East Bay",
+      "source": "system"
+    },
+    {
+      "name": "Four on the Floor",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Four on the Floor",
+      "source": "system"
+    },
+    {
+      "name": "Heavy",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Heavy",
+      "source": "system"
+    },
+    {
+      "name": "Neo Soul",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Neo Soul",
+      "source": "system"
+    },
+    {
+      "name": "Portland",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Portland",
+      "source": "system"
+    },
+    {
+      "name": "Retro Rock",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Retro Rock",
+      "source": "system"
+    },
+    {
+      "name": "Roots",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Roots",
+      "source": "system"
+    },
+    {
+      "name": "Scientific Method",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Scientific Method",
+      "source": "system"
+    },
+    {
+      "name": "Slow Jam",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Slow Jam",
+      "source": "system"
+    },
+    {
+      "name": "Smash",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Smash",
+      "source": "system"
+    },
+    {
+      "name": "SoCal",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> SoCal",
+      "source": "system"
+    },
+    {
+      "name": "Sunset",
+      "category": "Drum Kit",
+      "subcategory": "",
+      "library_path": "Drum Kit -> Sunset",
+      "source": "system"
+    },
+    {
+      "name": "Boutique 78 GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Boutique 78 GB",
+      "source": "system"
+    },
+    {
+      "name": "Boutique 808 GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Boutique 808 GB",
+      "source": "system"
+    },
+    {
+      "name": "Dub Smash GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Dub Smash GB",
+      "source": "system"
+    },
+    {
+      "name": "Electro Bump GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Electro Bump GB",
+      "source": "system"
+    },
+    {
+      "name": "Epic Electro GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Epic Electro GB",
+      "source": "system"
+    },
+    {
+      "name": "Gritty Funk GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Gritty Funk GB",
+      "source": "system"
+    },
+    {
+      "name": "Indie Disco GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Indie Disco GB",
+      "source": "system"
+    },
+    {
+      "name": "Major Crush GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Major Crush GB",
+      "source": "system"
+    },
+    {
+      "name": "Modern Club GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Modern Club GB",
+      "source": "system"
+    },
+    {
+      "name": "Steely Beats GB",
+      "category": "Drum Machine",
+      "subcategory": "z01 Drum Machine GB",
+      "library_path": "Drum Machine -> z01 Drum Machine GB -> Steely Beats GB",
+      "source": "system"
+    },
+    {
+      "name": "Acoustic Guitar",
+      "category": "Guitar",
+      "subcategory": "",
+      "library_path": "Guitar -> Acoustic Guitar",
+      "source": "system"
+    },
+    {
+      "name": "Classic Clean",
+      "category": "Guitar",
+      "subcategory": "",
+      "library_path": "Guitar -> Classic Clean",
+      "source": "system"
+    },
+    {
+      "name": "Classical Acoustic Guitar",
+      "category": "Guitar",
+      "subcategory": "",
+      "library_path": "Guitar -> Classical Acoustic Guitar",
+      "source": "system"
+    },
+    {
+      "name": "Hard Rock",
+      "category": "Guitar",
+      "subcategory": "",
+      "library_path": "Guitar -> Hard Rock",
+      "source": "system"
+    },
+    {
+      "name": "Roots Rock",
+      "category": "Guitar",
+      "subcategory": "",
+      "library_path": "Guitar -> Roots Rock",
+      "source": "system"
+    },
+    {
+      "name": "Marimba",
+      "category": "Mallet",
+      "subcategory": "",
+      "library_path": "Mallet -> Marimba",
+      "source": "system"
+    },
+    {
+      "name": "Vibraphone",
+      "category": "Mallet",
+      "subcategory": "",
+      "library_path": "Mallet -> Vibraphone",
+      "source": "system"
+    },
+    {
+      "name": "French Horns",
+      "category": "Orchestral",
+      "subcategory": "Brass",
+      "library_path": "Orchestral -> Brass -> French Horns",
+      "source": "system"
+    },
+    {
+      "name": "Trombones",
+      "category": "Orchestral",
+      "subcategory": "Brass",
+      "library_path": "Orchestral -> Brass -> Trombones",
+      "source": "system"
+    },
+    {
+      "name": "Trumpets",
+      "category": "Orchestral",
+      "subcategory": "Brass",
+      "library_path": "Orchestral -> Brass -> Trumpets",
+      "source": "system"
+    },
+    {
+      "name": "Chamber Choir",
+      "category": "Orchestral",
+      "subcategory": "Choir",
+      "library_path": "Orchestral -> Choir -> Chamber Choir",
+      "source": "system"
+    },
+    {
+      "name": "Female Chamber Choir",
+      "category": "Orchestral",
+      "subcategory": "Choir",
+      "library_path": "Orchestral -> Choir -> Female Chamber Choir",
+      "source": "system"
+    },
+    {
+      "name": "Male Chamber Choir",
+      "category": "Orchestral",
+      "subcategory": "Choir",
+      "library_path": "Orchestral -> Choir -> Male Chamber Choir",
+      "source": "system"
+    },
+    {
+      "name": "Harp",
+      "category": "Orchestral",
+      "subcategory": "Harp",
+      "library_path": "Orchestral -> Harp -> Harp",
+      "source": "system"
+    },
+    {
+      "name": "Glockenspiel",
+      "category": "Orchestral",
+      "subcategory": "Percussion",
+      "library_path": "Orchestral -> Percussion -> Glockenspiel",
+      "source": "system"
+    },
+    {
+      "name": "Orchestral Kit",
+      "category": "Orchestral",
+      "subcategory": "Percussion",
+      "library_path": "Orchestral -> Percussion -> Orchestral Kit",
+      "source": "system"
+    },
+    {
+      "name": "Cathedral Organ",
+      "category": "Orchestral",
+      "subcategory": "Pipe Organ",
+      "library_path": "Orchestral -> Pipe Organ -> Cathedral Organ",
+      "source": "system"
+    },
+    {
+      "name": "Smart Strings",
+      "category": "Orchestral",
+      "subcategory": "Strings",
+      "library_path": "Orchestral -> Strings -> Smart Strings",
+      "source": "system"
+    },
+    {
+      "name": "String Ensemble",
+      "category": "Orchestral",
+      "subcategory": "Strings",
+      "library_path": "Orchestral -> Strings -> String Ensemble",
+      "source": "system"
+    },
+    {
+      "name": "Clarinet Solo",
+      "category": "Orchestral",
+      "subcategory": "Woodwinds",
+      "library_path": "Orchestral -> Woodwinds -> Clarinet Solo",
+      "source": "system"
+    },
+    {
+      "name": "Flute Solo",
+      "category": "Orchestral",
+      "subcategory": "Woodwinds",
+      "library_path": "Orchestral -> Woodwinds -> Flute Solo",
+      "source": "system"
+    },
+    {
+      "name": "Saxophone",
+      "category": "Orchestral",
+      "subcategory": "Woodwinds",
+      "library_path": "Orchestral -> Woodwinds -> Saxophone",
+      "source": "system"
+    },
+    {
+      "name": "Steinway Grand Piano",
+      "category": "Piano",
+      "subcategory": "",
+      "library_path": "Piano -> Steinway Grand Piano",
+      "source": "system"
+    },
+    {
+      "name": "Big Saw Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Big Saw Bass",
+      "source": "system"
+    },
+    {
+      "name": "Dirty Fifth",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Dirty Fifth",
+      "source": "system"
+    },
+    {
+      "name": "Divine Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Divine Bass",
+      "source": "system"
+    },
+    {
+      "name": "Eighties Pop Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Eighties Pop Bass",
+      "source": "system"
+    },
+    {
+      "name": "Hard Tech Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Hard Tech Bass",
+      "source": "system"
+    },
+    {
+      "name": "Hoover Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Hoover Bass",
+      "source": "system"
+    },
+    {
+      "name": "Jump Up Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Jump Up Bass",
+      "source": "system"
+    },
+    {
+      "name": "Metro Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Metro Bass",
+      "source": "system"
+    },
+    {
+      "name": "Retro Fuzz",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Retro Fuzz",
+      "source": "system"
+    },
+    {
+      "name": "Synth E-Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Synth E-Bass",
+      "source": "system"
+    },
+    {
+      "name": "Tech Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Tech Bass",
+      "source": "system"
+    },
+    {
+      "name": "Vintage Funk",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Vintage Funk",
+      "source": "system"
+    },
+    {
+      "name": "Vintage Synth Bass",
+      "category": "Synthesizer",
+      "subcategory": "Bass",
+      "library_path": "Synthesizer -> Bass -> Vintage Synth Bass",
+      "source": "system"
+    },
+    {
+      "name": "Air Bells",
+      "category": "Synthesizer",
+      "subcategory": "Bell",
+      "library_path": "Synthesizer -> Bell -> Air Bells",
+      "source": "system"
+    },
+    {
+      "name": "Delicate Bells",
+      "category": "Synthesizer",
+      "subcategory": "Bell",
+      "library_path": "Synthesizer -> Bell -> Delicate Bells",
+      "source": "system"
+    },
+    {
+      "name": "Dreamy Bells",
+      "category": "Synthesizer",
+      "subcategory": "Bell",
+      "library_path": "Synthesizer -> Bell -> Dreamy Bells",
+      "source": "system"
+    },
+    {
+      "name": "Glass Bells",
+      "category": "Synthesizer",
+      "subcategory": "Bell",
+      "library_path": "Synthesizer -> Bell -> Glass Bells",
+      "source": "system"
+    },
+    {
+      "name": "Raining Bells",
+      "category": "Synthesizer",
+      "subcategory": "Bell",
+      "library_path": "Synthesizer -> Bell -> Raining Bells",
+      "source": "system"
+    },
+    {
+      "name": "Splatter Tables",
+      "category": "Synthesizer",
+      "subcategory": "Bell",
+      "library_path": "Synthesizer -> Bell -> Splatter Tables",
+      "source": "system"
+    },
+    {
+      "name": "Bright Synth Brass",
+      "category": "Synthesizer",
+      "subcategory": "Brass",
+      "library_path": "Synthesizer -> Brass -> Bright Synth Brass",
+      "source": "system"
+    },
+    {
+      "name": "Emotive Pulse",
+      "category": "Synthesizer",
+      "subcategory": "Brass",
+      "library_path": "Synthesizer -> Brass -> Emotive Pulse",
+      "source": "system"
+    },
+    {
+      "name": "Slow Synth Brass Swell",
+      "category": "Synthesizer",
+      "subcategory": "Brass",
+      "library_path": "Synthesizer -> Brass -> Slow Synth Brass Swell",
+      "source": "system"
+    },
+    {
+      "name": "Beautiful Melody",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Beautiful Melody",
+      "source": "system"
+    },
+    {
+      "name": "Big Pulse Waves",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Big Pulse Waves",
+      "source": "system"
+    },
+    {
+      "name": "Dream Dancer",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Dream Dancer",
+      "source": "system"
+    },
+    {
+      "name": "Evolving Shades",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Evolving Shades",
+      "source": "system"
+    },
+    {
+      "name": "FM Piano",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> FM Piano",
+      "source": "system"
+    },
+    {
+      "name": "Massive Saws",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Massive Saws",
+      "source": "system"
+    },
+    {
+      "name": "Micro Pulse",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Micro Pulse",
+      "source": "system"
+    },
+    {
+      "name": "Reverse Engineering",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Reverse Engineering",
+      "source": "system"
+    },
+    {
+      "name": "Square Bells",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Square Bells",
+      "source": "system"
+    },
+    {
+      "name": "Synthetic Voice",
+      "category": "Synthesizer",
+      "subcategory": "Classics",
+      "library_path": "Synthesizer -> Classics -> Synthetic Voice",
+      "source": "system"
+    },
+    {
+      "name": "Breathless Pumping",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Breathless Pumping",
+      "source": "system"
+    },
+    {
+      "name": "Crush Stepper",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Crush Stepper",
+      "source": "system"
+    },
+    {
+      "name": "FM Wobble Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> FM Wobble Bass",
+      "source": "system"
+    },
+    {
+      "name": "Heavy Rotation Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Heavy Rotation Bass",
+      "source": "system"
+    },
+    {
+      "name": "Hollow Pumper",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Hollow Pumper",
+      "source": "system"
+    },
+    {
+      "name": "Juicy Pump Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Juicy Pump Bass",
+      "source": "system"
+    },
+    {
+      "name": "Phantom Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Phantom Bass",
+      "source": "system"
+    },
+    {
+      "name": "Pulsonic Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Pulsonic Bass",
+      "source": "system"
+    },
+    {
+      "name": "Sharp Wobble",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Sharp Wobble",
+      "source": "system"
+    },
+    {
+      "name": "Styrofoam Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Styrofoam Bass",
+      "source": "system"
+    },
+    {
+      "name": "Subby Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Subby Bass",
+      "source": "system"
+    },
+    {
+      "name": "Velo Techno Bass",
+      "category": "Synthesizer",
+      "subcategory": "EDM Bass",
+      "library_path": "Synthesizer -> EDM Bass -> Velo Techno Bass",
+      "source": "system"
+    },
+    {
+      "name": "Chicago Chords",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Chicago Chords",
+      "source": "system"
+    },
+    {
+      "name": "Chime Chords",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Chime Chords",
+      "source": "system"
+    },
+    {
+      "name": "Chime Swell",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Chime Swell",
+      "source": "system"
+    },
+    {
+      "name": "Classic Chords",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Classic Chords",
+      "source": "system"
+    },
+    {
+      "name": "Classic House Organ",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Classic House Organ",
+      "source": "system"
+    },
+    {
+      "name": "Dark Chords",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Dark Chords",
+      "source": "system"
+    },
+    {
+      "name": "Power Fifths",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Power Fifths",
+      "source": "system"
+    },
+    {
+      "name": "Stutter Stack",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Stutter Stack",
+      "source": "system"
+    },
+    {
+      "name": "Sunrise Chords",
+      "category": "Synthesizer",
+      "subcategory": "EDM Chord",
+      "library_path": "Synthesizer -> EDM Chord -> Sunrise Chords",
+      "source": "system"
+    },
+    {
+      "name": "Analog Mono Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Analog Mono Lead",
+      "source": "system"
+    },
+    {
+      "name": "Electric Buzz",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Electric Buzz",
+      "source": "system"
+    },
+    {
+      "name": "Festival Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Festival Lead",
+      "source": "system"
+    },
+    {
+      "name": "Glassy FM Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Glassy FM Lead",
+      "source": "system"
+    },
+    {
+      "name": "Mellow Poly",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Mellow Poly",
+      "source": "system"
+    },
+    {
+      "name": "Percussive Square Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Percussive Square Lead",
+      "source": "system"
+    },
+    {
+      "name": "Saturn Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Saturn Lead",
+      "source": "system"
+    },
+    {
+      "name": "Screamlead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Screamlead",
+      "source": "system"
+    },
+    {
+      "name": "Soft Saw Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Soft Saw Lead",
+      "source": "system"
+    },
+    {
+      "name": "Soft Square Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Soft Square Lead",
+      "source": "system"
+    },
+    {
+      "name": "Sync Lead",
+      "category": "Synthesizer",
+      "subcategory": "Lead",
+      "library_path": "Synthesizer -> Lead -> Sync Lead",
+      "source": "system"
+    },
+    {
+      "name": "8th Wonder",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> 8th Wonder",
+      "source": "system"
+    },
+    {
+      "name": "Airways",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Airways",
+      "source": "system"
+    },
+    {
+      "name": "Ambient Modwheel Morpher",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Ambient Modwheel Morpher",
+      "source": "system"
+    },
+    {
+      "name": "Beauty Blubbers",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Beauty Blubbers",
+      "source": "system"
+    },
+    {
+      "name": "Boarding Area",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Boarding Area",
+      "source": "system"
+    },
+    {
+      "name": "Breathy Vox",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Breathy Vox",
+      "source": "system"
+    },
+    {
+      "name": "Classic Analog Pad",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Classic Analog Pad",
+      "source": "system"
+    },
+    {
+      "name": "Cosmic Ascent",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Cosmic Ascent",
+      "source": "system"
+    },
+    {
+      "name": "Cosmic Insects",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Cosmic Insects",
+      "source": "system"
+    },
+    {
+      "name": "Drowned Sines",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Drowned Sines",
+      "source": "system"
+    },
+    {
+      "name": "Dynamic Swell",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Dynamic Swell",
+      "source": "system"
+    },
+    {
+      "name": "Glistening Pad",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Glistening Pad",
+      "source": "system"
+    },
+    {
+      "name": "Massive Trance Pad",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Massive Trance Pad",
+      "source": "system"
+    },
+    {
+      "name": "Modwheel Sizzler",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Modwheel Sizzler",
+      "source": "system"
+    },
+    {
+      "name": "Power Pad",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Power Pad",
+      "source": "system"
+    },
+    {
+      "name": "Pumping Motion",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Pumping Motion",
+      "source": "system"
+    },
+    {
+      "name": "Rain Clouds",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Rain Clouds",
+      "source": "system"
+    },
+    {
+      "name": "Sea of Glass",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Sea of Glass",
+      "source": "system"
+    },
+    {
+      "name": "Sea of Tranquility",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Sea of Tranquility",
+      "source": "system"
+    },
+    {
+      "name": "Shifting Panels",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Shifting Panels",
+      "source": "system"
+    },
+    {
+      "name": "Slow Drift",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Slow Drift",
+      "source": "system"
+    },
+    {
+      "name": "Starlight Vox",
+      "category": "Synthesizer",
+      "subcategory": "Pad",
+      "library_path": "Synthesizer -> Pad -> Starlight Vox",
+      "source": "system"
+    },
+    {
+      "name": "Event Horizon",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> Event Horizon",
+      "source": "system"
+    },
+    {
+      "name": "Glass Sky",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> Glass Sky",
+      "source": "system"
+    },
+    {
+      "name": "Pulsating Waves",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> Pulsating Waves",
+      "source": "system"
+    },
+    {
+      "name": "Stratosphere",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> Stratosphere",
+      "source": "system"
+    },
+    {
+      "name": "String Movements",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> String Movements",
+      "source": "system"
+    },
+    {
+      "name": "Subtle Shiftscape",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> Subtle Shiftscape",
+      "source": "system"
+    },
+    {
+      "name": "Wave Space",
+      "category": "Synthesizer",
+      "subcategory": "Soundscape",
+      "library_path": "Synthesizer -> Soundscape -> Wave Space",
+      "source": "system"
+    },
+    {
+      "name": "Bright Synth Strings",
+      "category": "Synthesizer",
+      "subcategory": "Strings",
+      "library_path": "Synthesizer -> Strings -> Bright Synth Strings",
+      "source": "system"
+    },
+    {
+      "name": "Epic Synth Strings",
+      "category": "Synthesizer",
+      "subcategory": "Strings",
+      "library_path": "Synthesizer -> Strings -> Epic Synth Strings",
+      "source": "system"
+    },
+    {
+      "name": "Jitter Strings",
+      "category": "Synthesizer",
+      "subcategory": "Strings",
+      "library_path": "Synthesizer -> Strings -> Jitter Strings",
+      "source": "system"
+    },
+    {
+      "name": "Bebop Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Bebop Organ",
+      "source": "system"
+    },
+    {
+      "name": "Classic Rock Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Classic Rock Organ",
+      "source": "system"
+    },
+    {
+      "name": "Grand Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Grand Organ",
+      "source": "system"
+    },
+    {
+      "name": "Heavy Metal Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Heavy Metal Organ",
+      "source": "system"
+    },
+    {
+      "name": "Jazz Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Jazz Organ",
+      "source": "system"
+    },
+    {
+      "name": "Lighter Shade Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Lighter Shade Organ",
+      "source": "system"
+    },
+    {
+      "name": "Tonewheel Organ",
+      "category": "Vintage B3 Organ",
+      "subcategory": "",
+      "library_path": "Vintage B3 Organ -> Tonewheel Organ",
+      "source": "system"
+    },
+    {
+      "name": "Classic D6",
+      "category": "Vintage Clav",
+      "subcategory": "",
+      "library_path": "Vintage Clav -> Classic D6",
+      "source": "system"
+    },
+    {
+      "name": "Flying Clav",
+      "category": "Vintage Clav",
+      "subcategory": "",
+      "library_path": "Vintage Clav -> Flying Clav",
+      "source": "system"
+    },
+    {
+      "name": "Seventies Clav",
+      "category": "Vintage Clav",
+      "subcategory": "",
+      "library_path": "Vintage Clav -> Seventies Clav",
+      "source": "system"
+    },
+    {
+      "name": "Classic Electric Piano",
+      "category": "Vintage Electric Piano",
+      "subcategory": "",
+      "library_path": "Vintage Electric Piano -> Classic Electric Piano",
+      "source": "system"
+    },
+    {
+      "name": "Classic Suitcase Mk IV",
+      "category": "Vintage Electric Piano",
+      "subcategory": "",
+      "library_path": "Vintage Electric Piano -> Classic Suitcase Mk IV",
+      "source": "system"
+    },
+    {
+      "name": "Wide Suitcase",
+      "category": "Vintage Electric Piano",
+      "subcategory": "",
+      "library_path": "Vintage Electric Piano -> Wide Suitcase",
+      "source": "system"
+    },
+    {
+      "name": "Wurlitzer Classic",
+      "category": "Vintage Electric Piano",
+      "subcategory": "",
+      "library_path": "Vintage Electric Piano -> Wurlitzer Classic",
+      "source": "system"
+    },
+    {
+      "name": "Alien Language",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Alien Language",
+      "source": "system"
+    },
+    {
+      "name": "Bleep City",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Bleep City",
+      "source": "system"
+    },
+    {
+      "name": "Classic Analog Arp",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Classic Analog Arp",
+      "source": "system"
+    },
+    {
+      "name": "Deep Chord",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Deep Chord",
+      "source": "system"
+    },
+    {
+      "name": "Digital Cascades",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Digital Cascades",
+      "source": "system"
+    },
+    {
+      "name": "Dripping Cycles",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Dripping Cycles",
+      "source": "system"
+    },
+    {
+      "name": "Erratic Motion",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Erratic Motion",
+      "source": "system"
+    },
+    {
+      "name": "French Funk Blips",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> French Funk Blips",
+      "source": "system"
+    },
+    {
+      "name": "Funk Bot",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Funk Bot",
+      "source": "system"
+    },
+    {
+      "name": "Glass Motion",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Glass Motion",
+      "source": "system"
+    },
+    {
+      "name": "Gnarly Trance Pluck",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Gnarly Trance Pluck",
+      "source": "system"
+    },
+    {
+      "name": "Japanese String Movement",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Japanese String Movement",
+      "source": "system"
+    },
+    {
+      "name": "Mesmerizing Saws",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Mesmerizing Saws",
+      "source": "system"
+    },
+    {
+      "name": "Night Drive",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Night Drive",
+      "source": "system"
+    },
+    {
+      "name": "Percussive Squares",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Percussive Squares",
+      "source": "system"
+    },
+    {
+      "name": "Rising Waves",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Rising Waves",
+      "source": "system"
+    },
+    {
+      "name": "Shimmering Analog",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Shimmering Analog",
+      "source": "system"
+    },
+    {
+      "name": "Soft Waves",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Soft Waves",
+      "source": "system"
+    },
+    {
+      "name": "Synthetic Marimba",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Synthetic Marimba",
+      "source": "system"
+    },
+    {
+      "name": "Vintage Computer",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Basics",
+      "library_path": "z01 Arpeggiator -> Synth Basics -> Vintage Computer",
+      "source": "system"
+    },
+    {
+      "name": "Bass Wave Cycles",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Bass Wave Cycles",
+      "source": "system"
+    },
+    {
+      "name": "Click Bass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Click Bass",
+      "source": "system"
+    },
+    {
+      "name": "Dirty Analog Monsterbass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Dirty Analog Monsterbass",
+      "source": "system"
+    },
+    {
+      "name": "Eighth Gnarler",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Eighth Gnarler",
+      "source": "system"
+    },
+    {
+      "name": "Fluid Bass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Fluid Bass",
+      "source": "system"
+    },
+    {
+      "name": "Italo Disco Patterns",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Italo Disco Patterns",
+      "source": "system"
+    },
+    {
+      "name": "Pulse Cycles",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Pulse Cycles",
+      "source": "system"
+    },
+    {
+      "name": "Quantum Bass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Quantum Bass",
+      "source": "system"
+    },
+    {
+      "name": "Silver Synth Pulse",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Silver Synth Pulse",
+      "source": "system"
+    },
+    {
+      "name": "Silver Synth Saw",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Silver Synth Saw",
+      "source": "system"
+    },
+    {
+      "name": "Something Strange",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Something Strange",
+      "source": "system"
+    },
+    {
+      "name": "Sync Bass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Sync Bass",
+      "source": "system"
+    },
+    {
+      "name": "Synced Arp",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Synced Arp",
+      "source": "system"
+    },
+    {
+      "name": "Synced Sequencer Bass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Synced Sequencer Bass",
+      "source": "system"
+    },
+    {
+      "name": "Syncopated Pattern",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Syncopated Pattern",
+      "source": "system"
+    },
+    {
+      "name": "Synth Pop Bassline",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Synth Pop Bassline",
+      "source": "system"
+    },
+    {
+      "name": "Tube Bass",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bass",
+      "library_path": "z01 Arpeggiator -> Synth Bass -> Tube Bass",
+      "source": "system"
+    },
+    {
+      "name": "Calming Bells",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Calming Bells",
+      "source": "system"
+    },
+    {
+      "name": "Coral Reef",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Coral Reef",
+      "source": "system"
+    },
+    {
+      "name": "Electron Echoes",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Electron Echoes",
+      "source": "system"
+    },
+    {
+      "name": "Fig Leaf",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Fig Leaf",
+      "source": "system"
+    },
+    {
+      "name": "Glass String Structures",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Glass String Structures",
+      "source": "system"
+    },
+    {
+      "name": "Perpetual Motion",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Perpetual Motion",
+      "source": "system"
+    },
+    {
+      "name": "Swirled Decays",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Swirled Decays",
+      "source": "system"
+    },
+    {
+      "name": "Zen Garden",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Bells",
+      "library_path": "z01 Arpeggiator -> Synth Bells -> Zen Garden",
+      "source": "system"
+    },
+    {
+      "name": "Airship Rising",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Airship Rising",
+      "source": "system"
+    },
+    {
+      "name": "Circle of Fifths",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Circle of Fifths",
+      "source": "system"
+    },
+    {
+      "name": "Digital Chords",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Digital Chords",
+      "source": "system"
+    },
+    {
+      "name": "Emotive Melodies",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Emotive Melodies",
+      "source": "system"
+    },
+    {
+      "name": "Pulsating Chords",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Pulsating Chords",
+      "source": "system"
+    },
+    {
+      "name": "Quantizer Patterns",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Quantizer Patterns",
+      "source": "system"
+    },
+    {
+      "name": "String Cycles",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> String Cycles",
+      "source": "system"
+    },
+    {
+      "name": "Time Warp",
+      "category": "z01 Arpeggiator",
+      "subcategory": "Synth Chords",
+      "library_path": "z01 Arpeggiator -> Synth Chords -> Time Warp",
+      "source": "system"
+    }
+  ]
+}

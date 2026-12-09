@@ -12,9 +12,13 @@ dependencies = ["numpy>=1.24"]
 [project.scripts]
 arcade-loop = "godot_asset_pipeline.generate_arcade_loop:main"
 godot-shot-qa = "godot_asset_pipeline.qa:main"
+logic-patches = "godot_asset_pipeline.logic_patches:main"
 midi-master = "godot_asset_pipeline.midi_master:main"
 render-track = "godot_asset_pipeline.track_spec:main"
 stem-master = "godot_asset_pipeline.stem_master:main"
+
+[tool.setuptools.package-data]
+godot_asset_pipeline = ["data/*.json"]
 
 [tool.setuptools.packages.find]
 where = ["."]

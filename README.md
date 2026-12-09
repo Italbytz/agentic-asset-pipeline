@@ -34,6 +34,12 @@ Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmp
     ```bash
     PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.track_spec artifacts/packages/godot/godot-asset-pipeline/tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
     ```
+- **`logic_patches.py` & `data/logic_patches.json`** (CLI: `logic-patches` – Verifizierter Logic-Pro-Patch-Katalog):
+  - Speichert und durchsucht die lokal installierten Logic-Pro-`.patch`-Namen (217 Patches + 39 `MAContent10_AssetPack_*`-Pakete), damit Kompositionen mit Ziel Logic Pro exakte Library-Pfade erhalten.
+  - Beispiel:
+    ```bash
+    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.logic_patches --search "Trance"
+    ```
 - **`blender.py`** (Shared Headless Blender `bpy`-Helpers):
   - Zentrale Bausteine für prozedurale 3D-Assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` kompatibel mit Blender 3.x/4.x, `export_glb`).
 - **`qa.py`** (CLI: `godot-shot-qa` – Shared `--shot`-Screenshot-QA):

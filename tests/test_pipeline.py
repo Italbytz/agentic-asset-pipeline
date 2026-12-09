@@ -16,7 +16,7 @@ from godot_asset_pipeline import (
     normalize_wav,
     write_ppm,
 )
-from godot_asset_pipeline import generate_arcade_loop, midi_master, qa, stem_master, track_spec
+from godot_asset_pipeline import generate_arcade_loop, logic_patches, midi_master, qa, stem_master, track_spec
 from godot_asset_pipeline.audio import _vlq
 
 
@@ -171,6 +171,12 @@ class TestGodotAssetPipeline(unittest.TestCase):
             raw = mid_p.read_bytes()
             self.assertTrue(raw.startswith(b"MThd\x00\x00\x00\x06\x00\x01"))
             self.assertIn(b"drums_kick", raw)
+
+    def test_logic_patch_catalog_lookup(self) -> None:
+        cat = logic_patches.load_patch_catalog()
+        self.assertGreaterEqual(cat["patch_count"], 200)
+        hits = logic_patches.search_patches("Massive Trance", catalog=cat)
+        self.assertTrue(any("Massive Trance Pad" in h["library_path"] for h in hits))
 
 
 if __name__ == "__main__":
