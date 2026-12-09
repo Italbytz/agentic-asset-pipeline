@@ -11,11 +11,12 @@ import numpy as np
 
 from godot_asset_pipeline import (
     add_midi_note,
+    blender,
     dsp_mastering,
     normalize_wav,
     write_ppm,
 )
-from godot_asset_pipeline import generate_arcade_loop, midi_master, stem_master
+from godot_asset_pipeline import generate_arcade_loop, midi_master, qa, stem_master
 from godot_asset_pipeline.audio import _vlq
 
 
@@ -66,6 +67,44 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertIn("neon_arcade", generate_arcade_loop.PRESETS)
         self.assertTrue(callable(midi_master.main))
         self.assertTrue(callable(stem_master.main))
+
+    def test_blender_helpers_outside_blender(self) -> None:
+        with self.assertRaises(RuntimeError):
+            blender.clear_scene()
+
+        class _FakeMod:
+            width = 0.0
+            segments = 0
+            limit_method = ""
+
+        class _FakeModifiers:
+            def new(self, name: str, type: str) -> _FakeMod:
+                self.created = (name, type)
+                return _FakeMod()
+
+        class _FakeObj:
+            modifiers = _FakeModifiers()
+
+        mod = blender.add_bevel(_FakeObj(), width=0.05, segments=3)
+        self.assertEqual(mod.width, 0.05)
+        self.assertEqual(mod.segments, 3)
+
+    def test_qa_gallery_discovery_and_temp_host(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "entries" / "beta").mkdir(parents=True)
+            (proj / "entries" / "alpha").mkdir(parents=True)
+            (proj / "entries" / "alpha" / "main.tscn").write_text("", encoding="utf-8")
+            (proj / "entries" / "beta" / "main.tscn").write_text("", encoding="utf-8")
+            (proj / "entries" / ".hidden").mkdir(parents=True)
+            (proj / "entries" / ".hidden" / "main.tscn").write_text("", encoding="utf-8")
+
+            self.assertEqual(qa.discover_gallery_entries(proj), ["alpha", "beta"])
+
+            with qa._ensure_capture_host(proj) as host_res:
+                self.assertEqual(host_res, "res://.godot_qa_tmp/capture_host.tscn")
+                self.assertTrue((proj / ".godot_qa_tmp" / "capture_entry_shot.gd").is_file())
+            self.assertFalse((proj / ".godot_qa_tmp").exists())
 
 
 if __name__ == "__main__":

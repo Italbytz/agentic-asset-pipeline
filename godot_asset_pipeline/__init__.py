@@ -1,6 +1,6 @@
-"""Shared offline asset pipeline helpers (FluidSynth, SoX, FFmpeg, NumPy DSP, normal maps)."""
+"""Shared offline asset pipeline helpers (FluidSynth, SoX, FFmpeg, NumPy DSP, Blender, QA, normal maps)."""
 
-from . import dsp_mastering
+from . import blender, dsp_mastering
 from .audio import (
     add_midi_note,
     find_soundfont,
@@ -12,6 +12,7 @@ from .textures import generate_normal_map, write_ppm
 
 __all__ = [
     "add_midi_note",
+    "blender",
     "dsp_mastering",
     "find_soundfont",
     "generate_normal_map",

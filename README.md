@@ -28,3 +28,11 @@ Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmp
     ```bash
     PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
     ```
+- **`blender.py`** (Shared Headless Blender `bpy`-Helpers):
+  - Zentrale Bausteine für prozedurale 3D-Assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` kompatibel mit Blender 3.x/4.x, `export_glb`).
+- **`qa.py`** (CLI: `godot-shot-qa` – Shared `--shot`-Screenshot-QA):
+  - Erstellt GPU-Screenshots beliebiger Godot-Szenen (`--scene res://main.tscn`) oder ganzer Galerie-Einträge (`--gallery` für `entries/*/main.tscn`), ohne das Zielprojekt dauerhaft zu verändern.
+  - Beispiel:
+    ```bash
+    PYTHONPATH=artifacts/packages/godot/godot_asset_pipeline python3 -m godot_asset_pipeline.qa --project path/to/project --gallery --out /tmp/shots
+    ```
