@@ -169,7 +169,8 @@ class TestGodotAssetPipeline(unittest.TestCase):
             spec_p.write_text(json.dumps(multi_act), encoding="utf-8")
             track_spec.export_track_midi(spec_p, mid_p)
             raw = mid_p.read_bytes()
-            self.assertTrue(raw.startswith(b"MThd\x00\x00\x00\x06\x00\x01\x00\x05"))
+            self.assertTrue(raw.startswith(b"MThd\x00\x00\x00\x06\x00\x01"))
+            self.assertIn(b"drums_kick", raw)
 
 
 if __name__ == "__main__":

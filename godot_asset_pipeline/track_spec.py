@@ -487,8 +487,17 @@ def _encode_midi_track(name: str, evs: list[tuple[int, bytes]], tempo_us: int | 
     return b"MTrk" + struct.pack(">I", len(trk)) + bytes(trk)
 
 
-def export_track_midi(track_json: str | Path, out_mid: str | Path) -> Path:
-    """Export any `*.track.json` as a Logic-Pro-compliant Format-1 Multi-Track MIDI."""
+def export_track_midi(
+    track_json: str | Path,
+    out_mid: str | Path,
+    split_drums: bool = True,
+) -> Path:
+    """Export any `*.track.json` as a Logic-Pro-compliant Format-1 Multi-Track MIDI.
+
+    When `split_drums` is True (default), drums are split into separate tracks
+    (`drums_kick`, `drums_snare`, `drums_hats`, `drums_fx`) and sustained sub-bass
+    into `bass_sub` so Logic Pro can assign distinct instruments/FX per element.
+    """
     spec = json.loads(Path(track_json).read_text(encoding="utf-8"))
     meta = spec["meta"]
     bpm = float(meta["bpm"])
@@ -521,19 +530,44 @@ def export_track_midi(track_json: str | Path, out_mid: str | Path) -> Path:
     pad_prog = 16 if pad_synth == "drawbar_organ" else 89
     lead_prog = 12 if inst.get("lead", {}).get("synth") == "karplus_strong" else 80
 
-    tracks: dict[str, list[tuple[int, bytes]]] = {
-        "drums": [],
-        "bass": [(0, bytes([0xC1, bass_prog]))],
-        "pad": [(0, bytes([0xC2, pad_prog]))],
-        "arp": [(0, bytes([0xC3, 81]))],
-        "lead": [(0, bytes([0xC4, lead_prog]))],
-    }
+    if split_drums:
+        tracks: dict[str, list[tuple[int, bytes]]] = {
+            "drums_kick": [],
+            "drums_snare": [],
+            "drums_hats": [],
+            "drums_fx": [],
+            "bass_sub": [(0, bytes([0xC5, 38]))],
+            "bass": [(0, bytes([0xC1, bass_prog]))],
+            "pad": [(0, bytes([0xC2, pad_prog]))],
+            "arp": [(0, bytes([0xC3, 81]))],
+            "lead": [(0, bytes([0xC4, lead_prog]))],
+        }
+    else:
+        tracks = {
+            "drums": [],
+            "bass": [(0, bytes([0xC1, bass_prog]))],
+            "pad": [(0, bytes([0xC2, pad_prog]))],
+            "arp": [(0, bytes([0xC3, 81]))],
+            "lead": [(0, bytes([0xC4, lead_prog]))],
+        }
+
+    def _drum_target(pitch: int) -> str:
+        if not split_drums:
+            return "drums"
+        if pitch in (35, 36):
+            return "drums_kick"
+        if pitch in (37, 38, 40):
+            return "drums_snare"
+        if pitch in (42, 44, 46):
+            return "drums_hats"
+        return "drums_fx"
 
     def add_note(tname: str, ch: int, start_t: int, dur_t: int, pitch: int, vel: int = 100) -> None:
         p = max(0, min(127, int(pitch)))
         v = max(1, min(127, int(vel)))
-        tracks[tname].append((start_t, bytes([0x90 | ch, p, v])))
-        tracks[tname].append((start_t + max(1, dur_t), bytes([0x80 | ch, p, 0])))
+        target = _drum_target(p) if tname == "drums" else tname
+        tracks[target].append((start_t, bytes([0x90 | ch, p, v])))
+        tracks[target].append((start_t + max(1, dur_t), bytes([0x80 | ch, p, 0])))
 
     sec_defaults = {
         "drums": drum_style,
@@ -619,7 +653,9 @@ def export_track_midi(track_json: str | Path, out_mid: str | Path) -> Path:
             cur_bass_g = float(sec_b.get("bass_gain", 1.0))
             if cur_bass and cur_bass != "none" and cur_bass_g > 0.0:
                 if cur_bass == "sub_pad":
-                    add_note("bass", 1, b_start, bar_ticks - 20, bass_root, 88)
+                    sub_track = "bass_sub" if split_drums else "bass"
+                    sub_ch = 5 if split_drums else 1
+                    add_note(sub_track, sub_ch, b_start, bar_ticks - 20, bass_root, 88)
                 else:
                     for off_b, semi, dur_b, rel_g in bass_steps:
                         add_note(
@@ -645,7 +681,11 @@ def export_track_midi(track_json: str | Path, out_mid: str | Path) -> Path:
         dl = int(round(float(dur_b) * tpqn)) - 20
         add_note("lead", 4, tl, dl, int(midi_note), 106)
 
-    track_order = ["drums", "bass", "pad", "arp", "lead"]
+    # Keep only non-empty tracks (drop unused bass_sub/drums_fx if a track has none)
+    def _has_notes(evs: list[tuple[int, bytes]]) -> bool:
+        return any((msg[0] & 0xF0) == 0x90 for _, msg in evs)
+
+    track_order = [name for name, evs in tracks.items() if _has_notes(evs)]
     encoded_tracks = [
         _encode_midi_track(name, tracks[name], tempo_us=tempo_us if idx == 0 else None)
         for idx, name in enumerate(track_order)
