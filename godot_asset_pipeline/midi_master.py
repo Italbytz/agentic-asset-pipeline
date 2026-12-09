@@ -417,7 +417,7 @@ def split_midi_for_logic(
         "drums_snare": 24,
         "drums_hats": 16,
         "drums_perc": 32,
-        "drums_fx": 48,
+        "drums_fx": 0,  # Standard Acoustic Kit (Crash/Ride cymbals; avoids Logic mapping 48->Latin)
     }
     for dname in ("drums_kick", "drums_snare", "drums_hats", "drums_perc", "drums_fx"):
         evs = drum_tracks[dname]
