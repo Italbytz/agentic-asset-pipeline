@@ -12,17 +12,30 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
+_SIBLING_GENERALUSER = (
+    Path(__file__).resolve().parents[2]
+    / "godot-arcade-ui"
+    / "music"
+    / "sf2"
+    / "GeneralUser-GS.sf2"
+)
+
 DEFAULT_SF2_CANDIDATES: tuple[str, ...] = (
-    "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls",
-    "/opt/homebrew/Cellar/fluid-synth/2.5.4/share/fluid-synth/sf2/VintageDreamsWaves-v2.sf2",
+    str(_SIBLING_GENERALUSER),
+    str(Path.home() / ".local" / "share" / "soundfonts" / "GeneralUser-GS.sf2"),
+    "/usr/share/sounds/sf2/GeneralUser-GS.sf2",
     "/usr/share/sounds/sf2/FluidR3_GM.sf2",
+    "/opt/homebrew/Cellar/fluid-synth/2.5.4/share/fluid-synth/sf2/VintageDreamsWaves-v2.sf2",
+    "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls",
 )
 
 
 def find_soundfont(extra_candidates: Iterable[str] = ()) -> str | None:
     """Return the first existing SoundFont (.sf2/.dls) path, or None."""
-    for path in (*extra_candidates, *DEFAULT_SF2_CANDIDATES):
-        if os.path.exists(path):
+    env_sf2 = os.environ.get("ARCADE_SF2")
+    candidates = (*extra_candidates, *((env_sf2,) if env_sf2 else ()), *DEFAULT_SF2_CANDIDATES)
+    for path in candidates:
+        if path and os.path.exists(path):
             return path
     return None
 
