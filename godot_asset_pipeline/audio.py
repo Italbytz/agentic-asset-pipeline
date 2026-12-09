@@ -12,6 +12,7 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
+_REPO_SF2 = Path(__file__).resolve().parent.parent / "sf2" / "GeneralUser-GS.sf2"
 _SIBLING_GENERALUSER = (
     Path(__file__).resolve().parents[2]
     / "godot-arcade-ui"
@@ -21,17 +22,20 @@ _SIBLING_GENERALUSER = (
 )
 
 DEFAULT_SF2_CANDIDATES: tuple[str, ...] = (
+    str(_REPO_SF2),
     str(_SIBLING_GENERALUSER),
     str(Path.home() / ".local" / "share" / "soundfonts" / "GeneralUser-GS.sf2"),
     "/usr/share/sounds/sf2/GeneralUser-GS.sf2",
     "/usr/share/sounds/sf2/FluidR3_GM.sf2",
-    "/opt/homebrew/Cellar/fluid-synth/2.5.4/share/fluid-synth/sf2/VintageDreamsWaves-v2.sf2",
-    "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls",
 )
 
 
 def find_soundfont(extra_candidates: Iterable[str] = ()) -> str | None:
-    """Return the first existing SoundFont (.sf2/.dls) path, or None."""
+    """Return the first existing high-quality GM SoundFont (.sf2) path, or None.
+
+    Avoids falling back to low-quality system DLS/mini soundfonts; place
+    GeneralUser-GS.sf2 into ``sf2/GeneralUser-GS.sf2`` (gitignored) or set ``ARCADE_SF2``.
+    """
     env_sf2 = os.environ.get("ARCADE_SF2")
     candidates = (*extra_candidates, *((env_sf2,) if env_sf2 else ()), *DEFAULT_SF2_CANDIDATES)
     for path in candidates:

@@ -213,7 +213,10 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
         raise RuntimeError("fluidsynth binary not found in PATH")
     sf2 = sf2_path or find_soundfont()
     if not sf2:
-        raise RuntimeError("No SoundFont (.sf2/.dls) found; pass --sf2 explicitly.")
+        raise RuntimeError(
+            "No GM SoundFont (.sf2) found. Download GeneralUser-GS.sf2 and place it in "
+            "sf2/GeneralUser-GS.sf2 (gitignored) or pass --sf2 / set ARCADE_SF2."
+        )
 
     tpqn, events = parse_midi(mid_path)
     stems, kick_times_1x, dur_1x = classify_events(tpqn, events)
