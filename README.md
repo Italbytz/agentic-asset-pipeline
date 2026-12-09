@@ -56,4 +56,4 @@ Für reproduzierbare FluidSynth-Ergebnisse ohne Qualitätsverlust durch System-D
 
 ## Hörvergleich
 
-Unter [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) liegt ein direkter 1:1-Vergleich derselben 5-Akt-Komposition über alle Workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_creator_studio.ogg`).
+Unter [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) liegt ein direkter 1:1-Vergleich derselben 5-Akt-Komposition über alle fünf Workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
