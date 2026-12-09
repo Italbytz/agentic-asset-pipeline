@@ -1,7 +1,7 @@
-# Logic Pro Instrumentenzuordnung: Negril Sunset Dub
+# Logic Pro Instrumentenzuordnung: Negril Morning Sun
 
-- **Quelle:** `negril_sunset.track.json` (104 BPM, 8 Takte)
-- **Stil:** Caribbean Dub / Reggae
+- **Quelle:** `negril_sunset.track.json` (78 BPM, 8 Takte)
+- **Stil:** Roots Reggae / One-Drop
 
 | MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |
 |---|---|---|
