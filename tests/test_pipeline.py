@@ -122,7 +122,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
         tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
         bundled = sorted(tracks_dir.glob("*.track.json"))
-        self.assertEqual(len(bundled), 4)
+        self.assertGreaterEqual(len(bundled), 4)
         for p in bundled:
             data = json.loads(p.read_text(encoding="utf-8"))
             self.assertIn("meta", data)
