@@ -300,12 +300,176 @@ def write_logic_mapping(
     return target
 
 
+def _gm_to_logic_candidates(prog: int, is_classical: bool) -> tuple[list[str], list[str], str]:
+    """Map a General MIDI program (0-127) to (primary_candidates, alt_candidates, note)."""
+    note = "GM >= 96 (in Logic ggf. auf neue Software-Instrument-Spur ⌥⌘S ziehen)" if prog >= 96 else ""
+    if 0 <= prog <= 3:
+        return ["Piano -> Steinway Grand Piano"], ["Synthesizer -> Classics -> FM Piano"], note
+    if 4 <= prog <= 7:
+        return ["Vintage Electric Piano -> Classic Suitcase", "Piano -> Steinway Grand Piano"], ["Keyboard -> Organ -> Bebop Organ"], note
+    if prog in (9, 14):
+        return ["Orchestral -> Percussion -> Glockenspiel"], ["Mallet -> Toy Glockenspiel"], note
+    if prog == 11:
+        return ["Mallet -> Vibraphone"], ["Mallet -> Lullaby Vibes"], note
+    if 8 <= prog <= 15:
+        return ["Mallet -> Marimba"], ["Mallet -> Vibraphone"], note
+    if 16 <= prog <= 23:
+        return ["Keyboard -> Organ -> Bebop Organ", "Vintage B3 Organ -> Bluesy"], ["Orchestral -> Pipe Organ -> Cathedral Organ"], note
+    if 24 <= prog <= 27:
+        return ["Guitar -> Acoustic Guitar", "Guitar -> Classical Acoustic Guitar"], ["Guitar -> Classic Clean"], note
+    if 28 <= prog <= 31:
+        return ["Guitar -> Hard Rock"], ["Guitar -> Roots Rock", "Guitar -> Classic Clean"], note
+    if 32 <= prog <= 37:
+        return ["Bass -> Fingerstyle Bass"], ["Bass -> Picked Bass"], note
+    if 38 <= prog <= 39:
+        return ["Synthesizer -> Bass -> Big Saw Bass"], ["Synthesizer -> EDM Bass -> Subby Bass"], note
+    if 40 <= prog <= 51:
+        return ["Orchestral -> Strings -> String Ensemble"], ["Synthesizer -> Strings -> Analog Strings"], note
+    if 52 <= prog <= 55:
+        return ["Orchestral -> Choir -> Chamber Choir"], ["Synthesizer -> Pad -> Breathy Vox"], note
+    if 56 <= prog <= 61:
+        return ["Orchestral -> Brass -> Trumpets", "Orchestral -> Brass -> French Horns"], ["Synthesizer -> Brass -> Bright Synth Brass"], note
+    if 62 <= prog <= 63:
+        return ["Synthesizer -> Brass -> Bright Synth Brass"], ["Synthesizer -> Brass -> Emotive Pulse"], note
+    if 64 <= prog <= 71:
+        return ["Orchestral -> Woodwinds -> Saxophone", "Orchestral -> Woodwinds -> Clarinet Solo"], ["Orchestral -> Woodwinds -> Flute Solo"], note
+    if 72 <= prog <= 79:
+        return ["Orchestral -> Woodwinds -> Flute Solo"], ["Orchestral -> Woodwinds -> Clarinet Solo"], note
+    if 80 <= prog <= 87:
+        return ["Synthesizer -> Lead -> Glassy FM Lead"], ["Synthesizer -> Lead -> Festival Lead"], note
+    if 88 <= prog <= 95:
+        return ["Synthesizer -> Pad -> Massive Trance Pad"], ["Synthesizer -> Pad -> Classic Analog Pad"], note
+    if prog == 107:
+        return ["Guitar -> Classical Acoustic Guitar", "Orchestral -> Harp -> Harp"], ["Mallet -> Marimba"], note
+    if prog == 114:
+        return ["Mallet -> Marimba"], ["Synthesizer -> Pad -> Steel Dreams"], note
+    return (
+        ["Synthesizer -> Lead -> Glassy FM Lead"] if not is_classical else ["Piano -> Steinway Grand Piano"],
+        ["Mallet -> Marimba"],
+        note,
+    )
+
+
+def suggest_midi_logic_mapping(
+    mid_path: str | Path,
+    catalog: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """Inspect a `.mid` file and map its tracks/channels to verified Logic Pro patches."""
+    from . import midi_master
+
+    cat = catalog if catalog is not None else load_patch_catalog()
+    src = Path(mid_path)
+    tpqn, events = midi_master.parse_midi(str(src))
+    _ = tpqn
+    stem_lower = src.stem.lower()
+    is_classical = any(
+        stem_lower.startswith(p)
+        for p in ("bach_", "beethoven_", "bizet_", "grieg_", "mozart_", "mussorgsky_", "saint_saens_", "satie_", "tchaikovsky_")
+    )
+
+    ch_programs: dict[int, int] = {}
+    ch_has_notes: set[int] = set()
+    drum_subtracks: set[str] = set()
+
+    for ev in events:
+        if ev["kind"] != "midi":
+            continue
+        st = ev["status"]
+        ch = st & 0x0F
+        mtype = st & 0xF0
+        if mtype == 0xC0:
+            ch_programs[ch] = ev["data"][0]
+        elif mtype == 0x90 and ev["data"][1] > 0:
+            if ch == 9:
+                drum_subtracks.add(midi_master._drum_subtrack(ev["data"][0]))
+            else:
+                ch_has_notes.add(ch)
+
+    drum_map = {
+        "drums_kick": (
+            ["Drums & Percussion -> Acoustic Drums -> Four on the Floor"]
+            if is_classical
+            else ["Drums & Percussion -> Electronic Drums -> Arcade Frenzy"],
+            ["Drums & Percussion -> Electronic Drums -> 808 Flex"],
+        ),
+        "drums_snare": (
+            ["Drums & Percussion -> Acoustic Drums -> Four on the Floor"]
+            if is_classical
+            else ["Drums & Percussion -> Electronic Drums -> Analog Architecture"],
+            ["Drums & Percussion -> Acoustic Drums -> Smash"],
+        ),
+        "drums_hats": (
+            ["Drums & Percussion -> Acoustic Drums -> Four on the Floor"]
+            if is_classical
+            else ["Drums & Percussion -> Electronic Drums -> 808 Flex"],
+            ["Drums & Percussion -> Electronic Drums -> Arcade Frenzy"],
+        ),
+        "drums_perc": (
+            ["Orchestral -> Percussion -> Orchestral Kit"],
+            ["Drums & Percussion -> Electronic Drums -> Steel Plates"],
+        ),
+        "drums_fx": (
+            ["Orchestral -> Percussion -> Orchestral Kit"]
+            if is_classical
+            else ["Drums & Percussion -> Electronic Drums -> Big Bang"],
+            ["Orchestral -> Percussion -> Orchestral Kit"],
+        ),
+    }
+
+    rows: list[dict[str, str]] = []
+    for dname in ("drums_kick", "drums_snare", "drums_hats", "drums_perc", "drums_fx"):
+        if dname in drum_subtracks:
+            prim, alt = drum_map[dname]
+            rows.append({
+                "track": dname,
+                "patch": _pick_verified(prim, cat),
+                "alt": _pick_verified(alt, cat),
+                "note": "",
+            })
+
+    for ch in sorted(ch_has_notes):
+        prog = ch_programs.get(ch, 0)
+        prim, alt, note = _gm_to_logic_candidates(prog, is_classical)
+        rows.append({
+            "track": f"ch{ch + 1:02d}_gm{prog:03d}",
+            "patch": _pick_verified(prim, cat),
+            "alt": _pick_verified(alt, cat),
+            "note": note,
+        })
+    return rows
+
+
+def write_midi_logic_mapping(
+    mid_path: str | Path,
+    out_md: str | Path | None = None,
+    catalog: dict[str, Any] | None = None,
+) -> Path:
+    """Write a per-MIDI Logic Pro patch assignment Markdown file next to `mid_path`."""
+    src = Path(mid_path)
+    rows = suggest_midi_logic_mapping(src, catalog=catalog)
+    target = Path(out_md) if out_md else src.with_suffix(".logic.md")
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    lines = [
+        f"# Logic Pro Instrumentenzuordnung: `{src.name}`",
+        "",
+        "| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative | Hinweis |",
+        "|---|---|---|---|",
+    ]
+    for r in rows:
+        lines.append(f"| `{r['track']}` | `{r['patch']}` | `{r['alt']}` | {r['note']} |")
+    lines.append("")
+    target.write_text("\n".join(lines), encoding="utf-8")
+    return target
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Query or refresh verified Logic Pro patch catalog.")
     parser.add_argument("--search", default="", help="Substring to search in patch names/paths")
     parser.add_argument("--category", default=None, help="Optional top-level category filter")
     parser.add_argument("--refresh", action="store_true", help="Rescan local macOS Logic Pro patches")
     parser.add_argument("--map", dest="map_track", default=None, help="Generate .logic.md mapping for a *.track.json")
+    parser.add_argument("--map-midi", dest="map_midi", default=None, help="Generate .logic.md mapping for a *.mid")
     args = parser.parse_args(argv)
 
     if args.refresh:
@@ -315,6 +479,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.map_track:
         out = write_logic_mapping(args.map_track)
+        print(f"Wrote mapping -> {out}")
+        return 0
+
+    if args.map_midi:
+        out = write_midi_logic_mapping(args.map_midi)
         print(f"Wrote mapping -> {out}")
         return 0
 

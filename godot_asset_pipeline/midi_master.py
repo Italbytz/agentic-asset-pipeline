@@ -283,6 +283,107 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
     return {"wav": wav_out, "mp3": mp3_out, "timeline": tl_out, "kicks": len(kick_times_1x), "dur": round(dur_1x, 3)}
 
 
+def _drum_subtrack(pitch: int) -> str:
+    if pitch in (35, 36):
+        return "drums_kick"
+    if pitch in (37, 38, 40):
+        return "drums_snare"
+    if pitch in (42, 44, 46):
+        return "drums_hats"
+    if pitch in (49, 51, 52, 53, 55, 57, 59):
+        return "drums_fx"
+    return "drums_perc"
+
+
+def split_midi_for_logic(in_mid: str, out_mid: str | None = None) -> list[str]:
+    """Rewrite a MIDI file as Format-1 with drums split into kick/snare/hats/perc/fx.
+
+    Sound-neutral for FluidSynth/midi_master (all drum notes stay on MIDI channel 10),
+    while giving Logic Pro separate tracks for each drum group and melodic channel.
+    Returns the list of written track names.
+    """
+    tpqn, events = parse_midi(in_mid)
+    target = out_mid or in_mid
+
+    global_meta: list[tuple[int, bytes]] = []
+    ch_events: dict[int, list[tuple[int, bytes]]] = {}
+    drum_tracks: dict[str, list[tuple[int, bytes]]] = {
+        "drums_kick": [],
+        "drums_snare": [],
+        "drums_hats": [],
+        "drums_perc": [],
+        "drums_fx": [],
+    }
+    drum_ctrl: list[tuple[int, bytes]] = []
+    ch_programs: dict[int, int] = {}
+
+    for ev in events:
+        tk = ev["tick"]
+        if ev["kind"] == "meta":
+            if ev["meta_type"] in (0x51, 0x58, 0x59):
+                global_meta.append((tk, bytes([0xFF, ev["meta_type"]]) + _encode_vlq(len(ev["data"])) + ev["data"]))
+        else:
+            st = ev["status"]
+            ch = st & 0x0F
+            mtype = st & 0xF0
+            msg = bytes([st]) + ev["data"]
+            if mtype == 0xC0:
+                ch_programs[ch] = ev["data"][0]
+            if ch == 9:
+                if mtype in (0x80, 0x90):
+                    drum_tracks[_drum_subtrack(ev["data"][0])].append((tk, msg))
+                else:
+                    drum_ctrl.append((tk, msg))
+            else:
+                ch_events.setdefault(ch, []).append((tk, msg))
+
+    def _has_notes(evs: list[tuple[int, bytes]]) -> bool:
+        return any((m[0] & 0xF0) == 0x90 and len(m) >= 3 and m[2] > 0 for _, m in evs)
+
+    def _encode_trk(name: str, evs: list[tuple[int, bytes]]) -> bytes:
+        trk = bytearray()
+        nb = name.encode("ascii", errors="replace")
+        trk.extend(b"\x00\xFF\x03" + _encode_vlq(len(nb)) + nb)
+        last_t = 0
+        for tk, msg in sorted(evs, key=lambda x: (x[0], 0 if x[1].startswith(b"\xFF") else 1)):
+            dt = max(0, tk - last_t)
+            last_t = tk
+            trk.extend(_encode_vlq(dt))
+            trk.extend(msg)
+        trk.extend(b"\x00\xFF\x2F\x00")
+        return b"MTrk" + struct.pack(">I", len(trk)) + bytes(trk)
+
+    encoded: list[bytes] = []
+    track_names: list[str] = []
+
+    if global_meta:
+        encoded.append(_encode_trk("tempo", global_meta))
+        track_names.append("tempo")
+
+    first_drum = True
+    for dname in ("drums_kick", "drums_snare", "drums_hats", "drums_perc", "drums_fx"):
+        evs = drum_tracks[dname]
+        if _has_notes(evs):
+            if first_drum and drum_ctrl:
+                evs = drum_ctrl + evs
+            first_drum = False
+            encoded.append(_encode_trk(dname, evs))
+            track_names.append(dname)
+
+    for ch in sorted(ch_events):
+        evs = ch_events[ch]
+        if _has_notes(evs):
+            prog = ch_programs.get(ch, 0)
+            tname = f"ch{ch + 1:02d}_gm{prog:03d}"
+            encoded.append(_encode_trk(tname, evs))
+            track_names.append(tname)
+
+    hdr = b"MThd" + struct.pack(">IHHH", 6, 1, len(encoded), tpqn)
+    with open(target, "wb") as f:
+        f.write(hdr + b"".join(encoded))
+    return track_names
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render & master a MIDI file using SoundFont stems + NumPy DSP.")
     parser.add_argument("midi", help="Path to input .mid file")

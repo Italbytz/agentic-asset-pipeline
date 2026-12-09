@@ -184,6 +184,21 @@ class TestGodotAssetPipeline(unittest.TestCase):
         for r in rows:
             self.assertIn(r["patch"], by_path)
 
+    def test_split_midi_for_logic_and_mapping(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mid_p = Path(tmp) / "sample.mid"
+            tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
+            track_spec.export_track_midi(tracks_dir / "cyber_boss.track.json", mid_p, split_drums=False)
+
+            tracks = midi_master.split_midi_for_logic(str(mid_p))
+            self.assertIn("drums_kick", tracks)
+            self.assertIn("drums_snare", tracks)
+            self.assertIn("drums_hats", tracks)
+
+            md_p = logic_patches.write_midi_logic_mapping(mid_p)
+            self.assertTrue(md_p.is_file())
+            self.assertIn("drums_kick", md_p.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
