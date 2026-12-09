@@ -204,6 +204,11 @@ class TestGodotAssetPipeline(unittest.TestCase):
             stems, kicks, _ = midi_master.classify_events(tpqn, evs)
             self.assertGreater(len(kicks), 0)
             self.assertIn("drums", stems)
+            self.assertEqual(len(midi_master._split_conflicting_tracks(stems["drums"])), 1)
+
+            ltpqn, levs = midi_master.parse_midi(str(logic_mid))
+            lstems, _, _ = midi_master.classify_events(ltpqn, levs)
+            self.assertGreater(len(midi_master._split_conflicting_tracks(lstems["drums"])), 1)
 
             md_p = logic_patches.write_midi_logic_mapping(mid_p)
             self.assertTrue(md_p.is_file())

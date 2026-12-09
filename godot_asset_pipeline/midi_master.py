@@ -57,7 +57,7 @@ def parse_midi(path: str) -> tuple[int, list[dict]]:
     pos = 8 + hdr_len
     events: list[dict] = []
 
-    for _ in range(n_tracks):
+    for trk_idx in range(n_tracks):
         if raw[pos : pos + 4] != b"MTrk":
             break
         trk_len = struct.unpack(">I", raw[pos + 4 : pos + 8])[0]
@@ -77,7 +77,7 @@ def parse_midi(path: str) -> tuple[int, list[dict]]:
                 mdata = raw[pos : pos + mlen]
                 pos += mlen
                 if meta_type != 0x2F:
-                    events.append({"tick": tick, "kind": "meta", "meta_type": meta_type, "data": mdata})
+                    events.append({"tick": tick, "kind": "meta", "meta_type": meta_type, "data": mdata, "track": trk_idx})
             elif b in (0xF0, 0xF7):
                 pos += 1
                 slen, pos = _read_vlq(raw, pos)
@@ -93,7 +93,7 @@ def parse_midi(path: str) -> tuple[int, list[dict]]:
                 dlen = 1 if msg_type in (0xC0, 0xD0) else 2
                 mdata = raw[pos : pos + dlen]
                 pos += dlen
-                events.append({"tick": tick, "kind": "midi", "status": status, "data": mdata})
+                events.append({"tick": tick, "kind": "midi", "status": status, "data": mdata, "track": trk_idx})
         pos = end
 
     events.sort(key=lambda e: e["tick"])
@@ -208,6 +208,26 @@ def _read_stereo_wav(path: str, target_len: int) -> np.ndarray:
     return out
 
 
+def _split_conflicting_tracks(evs: list[dict]) -> list[list[dict]]:
+    """Split stem events by source track if any MIDI channel has >1 distinct Program Change across tracks."""
+    meta_evs = [e for e in evs if e["kind"] == "meta"]
+    midi_evs = [e for e in evs if e["kind"] == "midi"]
+    if not midi_evs:
+        return []
+
+    ch_progs: dict[int, set[int]] = {}
+    by_track: dict[int, list[dict]] = {}
+    for e in midi_evs:
+        trk = e.get("track", 0)
+        by_track.setdefault(trk, []).append(e)
+        if (e["status"] & 0xF0) == 0xC0:
+            ch_progs.setdefault(e["status"] & 0x0F, set()).add(e["data"][0])
+
+    if len(by_track) > 1 and any(len(progs) > 1 for progs in ch_progs.values()):
+        return [meta_evs + trk_evs for _, trk_evs in sorted(by_track.items())]
+    return [evs]
+
+
 def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2x: bool = True) -> dict:
     if not shutil.which("fluidsynth"):
         raise RuntimeError("fluidsynth binary not found in PATH")
@@ -229,20 +249,23 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
     rendered: dict[str, np.ndarray] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for role, evs in stems.items():
-            has_notes = any(e["kind"] == "midi" for e in evs)
-            if not has_notes:
+            chunks = _split_conflicting_tracks(evs)
+            if not chunks:
                 rendered[role] = np.zeros((2, n_total), dtype=np.float64)
                 continue
-            mid_stem = os.path.join(tmp, f"{role}.mid")
-            wav_stem = os.path.join(tmp, f"{role}.wav")
-            write_midi_stem(tpqn, evs, mid_stem, loop_2x, max_tick)
-            subprocess.run(
-                ["fluidsynth", "-ni", "-R", "0", "-C", "0", "-g", "1.0", "-F", wav_stem, "-r", str(sr), sf2, mid_stem],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            rendered[role] = _read_stereo_wav(wav_stem, n_total)
+            acc = np.zeros((2, n_total), dtype=np.float64)
+            for idx, chunk_evs in enumerate(chunks):
+                mid_stem = os.path.join(tmp, f"{role}_{idx}.mid")
+                wav_stem = os.path.join(tmp, f"{role}_{idx}.wav")
+                write_midi_stem(tpqn, chunk_evs, mid_stem, loop_2x, max_tick)
+                subprocess.run(
+                    ["fluidsynth", "-ni", "-R", "0", "-C", "0", "-g", "1.0", "-F", wav_stem, "-r", str(sr), sf2, mid_stem],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                acc += _read_stereo_wav(wav_stem, n_total)
+            rendered[role] = acc
 
     # Studio DSP Chain on dry SoundFont stems
     pad = rendered["pad"]
