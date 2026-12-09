@@ -16,7 +16,7 @@ from godot_asset_pipeline import (
     normalize_wav,
     write_ppm,
 )
-from godot_asset_pipeline import generate_arcade_loop, midi_master, qa, stem_master
+from godot_asset_pipeline import generate_arcade_loop, midi_master, qa, stem_master, track_spec
 from godot_asset_pipeline.audio import _vlq
 
 
@@ -116,6 +116,37 @@ class TestGodotAssetPipeline(unittest.TestCase):
                 self.assertEqual(host_res, "res://.godot_qa_tmp/capture_host.tscn")
                 self.assertTrue((proj / ".godot_qa_tmp" / "capture_entry_shot.gd").is_file())
             self.assertFalse((proj / ".godot_qa_tmp").exists())
+
+    def test_track_spec_render_and_bundled_tracks(self) -> None:
+        import json
+
+        tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
+        bundled = sorted(tracks_dir.glob("*.track.json"))
+        self.assertEqual(len(bundled), 4)
+        for p in bundled:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            self.assertIn("meta", data)
+            self.assertIn("patterns", data)
+
+        mini_spec = {
+            "meta": {"title": "Mini", "bpm": 120, "bars": 1, "seed": 1},
+            "instruments": {
+                "drums": {"style": "four_on_the_floor"},
+                "bass": {"synth": "sub_bass", "gain": 0.5},
+                "pad": {"synth": "drawbar_organ", "skank": True, "gain": 0.3},
+                "arp": {"enabled": False},
+                "lead": {"synth": "karplus_strong", "gain": 0.4},
+            },
+            "patterns": {
+                "chords": [[[60, 64, 67], 36]],
+                "lead": [[0, 0.0, 72, 1.0]],
+            },
+        }
+        stereo, tl = track_spec.render_track_spec(mini_spec, sr=22050)
+        self.assertEqual(stereo.shape[0], 2)
+        self.assertGreater(stereo.shape[1], 22050)
+        self.assertEqual(tl["bars"], 1)
+        self.assertEqual(len(tl["kicks"]), 4)
 
 
 if __name__ == "__main__":

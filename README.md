@@ -28,6 +28,12 @@ Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmp
     ```bash
     PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
     ```
+- **`track_spec.py`** (CLI: `render-track` – Deklaratives `*.track.json`-Format):
+  - Rendert reproduzierbare JSON-Kompositionen (`tracks/*.track.json`) per reinem NumPy-DSP (`supersaw`, `sub_bass`, `drawbar_organ`, `karplus_strong`, `fm_lead`, `pluck`, `stft_filter`, Sidechain, Faltungshall, Mid/Side, 2×-Loop-Schnitt) inkl. `timeline.json`.
+  - Beispiel:
+    ```bash
+    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.track_spec artifacts/packages/godot/godot-asset-pipeline/tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
+    ```
 - **`blender.py`** (Shared Headless Blender `bpy`-Helpers):
   - Zentrale Bausteine für prozedurale 3D-Assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` kompatibel mit Blender 3.x/4.x, `export_glb`).
 - **`qa.py`** (CLI: `godot-shot-qa` – Shared `--shot`-Screenshot-QA):

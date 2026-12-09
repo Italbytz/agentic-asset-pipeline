@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24"]
 arcade-loop = "godot_asset_pipeline.generate_arcade_loop:main"
 godot-shot-qa = "godot_asset_pipeline.qa:main"
 midi-master = "godot_asset_pipeline.midi_master:main"
+render-track = "godot_asset_pipeline.track_spec:main"
 stem-master = "godot_asset_pipeline.stem_master:main"
 
 [tool.setuptools.packages.find]
