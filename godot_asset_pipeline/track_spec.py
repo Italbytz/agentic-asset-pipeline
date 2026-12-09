@@ -23,6 +23,209 @@ import numpy as np
 from . import dsp_mastering as dsp
 from . import midi_master
 
+DRUM_STYLES = {
+    "none",
+    "half_kick",
+    "hats_kick",
+    "four_on_the_floor",
+    "boss_rush",
+    "breakbeat",
+    "one_drop",
+}
+BASS_SYNTHS = {"none", "sub_pad", "sub_bass", "karplus_strong", "pluck"}
+PAD_SYNTHS = {"none", "supersaw", "drawbar_organ"}
+ARP_SYNTHS = {"pluck", "karplus_strong"}
+LEAD_SYNTHS = {"none", "fm_lead", "karplus_strong", "pluck"}
+
+
+class TrackSpecError(ValueError):
+    """Raised when a ``*.track.json`` specification is invalid."""
+
+
+def _expect_number(value: Any, path: str, *, minimum: float | None = None) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TrackSpecError(f"{path} must be a number")
+    result = float(value)
+    if not np.isfinite(result):
+        raise TrackSpecError(f"{path} must be finite")
+    if minimum is not None and result < minimum:
+        raise TrackSpecError(f"{path} must be >= {minimum:g}")
+    return result
+
+
+def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Validate the fields consumed by the renderer and MIDI exporter."""
+    if not isinstance(spec, dict):
+        raise TrackSpecError("spec must be an object")
+    meta = spec.get("meta")
+    patterns = spec.get("patterns")
+    if not isinstance(meta, dict):
+        raise TrackSpecError("meta must be an object")
+    if not isinstance(patterns, dict):
+        raise TrackSpecError("patterns must be an object")
+
+    _expect_number(meta.get("bpm"), "meta.bpm", minimum=0.01)
+    bars_value = meta.get("bars")
+    if isinstance(bars_value, bool) or not isinstance(bars_value, int) or bars_value <= 0:
+        raise TrackSpecError("meta.bars must be a positive integer")
+    bars = bars_value
+
+    instruments = spec.get("instruments", {})
+    sections = spec.get("sections", [])
+    if not isinstance(instruments, dict):
+        raise TrackSpecError("instruments must be an object")
+    if not isinstance(sections, list):
+        raise TrackSpecError("sections must be an array")
+
+    synth_fields = (
+        ("drums", "style", DRUM_STYLES, "four_on_the_floor"),
+        ("bass", "synth", BASS_SYNTHS, "sub_bass"),
+        ("pad", "synth", PAD_SYNTHS, "supersaw"),
+        ("arp", "synth", ARP_SYNTHS, "pluck"),
+        ("lead", "synth", LEAD_SYNTHS, "fm_lead"),
+    )
+    for role, field, choices, default in synth_fields:
+        cfg = instruments.get(role, {})
+        if not isinstance(cfg, dict):
+            raise TrackSpecError(f"instruments.{role} must be an object")
+        value = cfg.get(field, default)
+        if value not in choices:
+            raise TrackSpecError(
+                f"instruments.{role}.{field} must be one of {sorted(choices)}, got {value!r}"
+            )
+
+    chord_entries = patterns.get("chords")
+    if not isinstance(chord_entries, list) or not chord_entries:
+        raise TrackSpecError("patterns.chords must be a non-empty array")
+    if len(chord_entries) > bars:
+        raise TrackSpecError("patterns.chords cannot contain more entries than meta.bars")
+    for index, entry in enumerate(chord_entries):
+        if not isinstance(entry, list) or len(entry) != 2:
+            raise TrackSpecError(f"patterns.chords[{index}] must be [notes, bassRoot]")
+        notes, root = entry
+        if not isinstance(notes, list) or not notes:
+            raise TrackSpecError(f"patterns.chords[{index}][0] must be a non-empty note array")
+        for note_index, note in enumerate(notes):
+            if isinstance(note, bool) or not isinstance(note, int) or not 0 <= note <= 127:
+                raise TrackSpecError(
+                    f"patterns.chords[{index}][0][{note_index}] must be a MIDI note from 0 to 127"
+                )
+        if isinstance(root, bool) or not isinstance(root, int) or not 0 <= root <= 127:
+            raise TrackSpecError(f"patterns.chords[{index}][1] must be a MIDI note from 0 to 127")
+
+    for index, section in enumerate(sections):
+        if not isinstance(section, dict):
+            raise TrackSpecError(f"sections[{index}] must be an object")
+        start = section.get("start_bar", 0)
+        end = section.get("end_bar", 0)
+        if (
+            isinstance(start, bool)
+            or isinstance(end, bool)
+            or not isinstance(start, int)
+            or not isinstance(end, int)
+            or not 0 <= start <= end <= bars
+        ):
+            raise TrackSpecError(
+                f"sections[{index}] start_bar/end_bar must satisfy 0 <= start_bar <= end_bar <= meta.bars"
+            )
+        drums = section.get("drums")
+        bass = section.get("bass")
+        if drums is not None and drums not in DRUM_STYLES:
+            raise TrackSpecError(f"sections[{index}].drums is not a supported drum style: {drums!r}")
+        if bass is not None and bass not in BASS_SYNTHS:
+            raise TrackSpecError(f"sections[{index}].bass is not a supported bass synth: {bass!r}")
+
+    lead_notes = patterns.get("lead", [])
+    if not isinstance(lead_notes, list):
+        raise TrackSpecError("patterns.lead must be an array")
+    for index, event in enumerate(lead_notes):
+        if not isinstance(event, list) or len(event) != 4:
+            raise TrackSpecError(f"patterns.lead[{index}] must be [bar, beat, note, durationBeats]")
+        bar, beat, note, duration = event
+        if isinstance(bar, bool) or not isinstance(bar, int) or not 0 <= bar < bars:
+            raise TrackSpecError(f"patterns.lead[{index}][0] must select an existing bar")
+        beat_value = _expect_number(beat, f"patterns.lead[{index}][1]", minimum=0.0)
+        if beat_value >= 4.0:
+            raise TrackSpecError(f"patterns.lead[{index}][1] must be < 4")
+        if isinstance(note, bool) or not isinstance(note, int) or not 0 <= note <= 127:
+            raise TrackSpecError(f"patterns.lead[{index}][2] must be a MIDI note from 0 to 127")
+        _expect_number(duration, f"patterns.lead[{index}][3]", minimum=0.01)
+    return spec
+
+
+def _drum_events_for_bar(
+    bar: int,
+    style: str,
+    section: dict[str, Any],
+    breath_bars: set[int],
+    snare_roll_bars: set[int],
+    final_kick_bars: set[int],
+) -> list[tuple[str, float, float, float]]:
+    """Return one bar of reusable ``(voice, beat, gain, pan)`` drum events."""
+    events: list[tuple[str, float, float, float]] = []
+
+    if bar in final_kick_bars:
+        events.append(("kick", 0.0, 1.0, 0.0))
+    if not style or style == "none":
+        return events
+
+    if style == "half_kick":
+        for beat in (0.0, 2.0):
+            events.append(("kick", beat, 0.62, 0.0))
+    elif style == "one_drop":
+        for beat in (0.0, 2.0) + ((3.5,) if bar % 2 == 1 else ()):
+            events.append(("kick", beat, 0.92, 0.0))
+        events.extend(
+            [
+                ("snare", 2.0, 0.48, 0.0),
+                ("rim", 1.0, 0.52, -0.18),
+                ("rim", 3.0, 0.46, 0.18),
+            ]
+        )
+        for step in range(8):
+            voice = "hat_open" if step == 7 and bar % 2 == 1 else "hat_closed"
+            events.append((voice, step * 0.5, 0.26 if voice == "hat_open" else 0.15, 0.22))
+    elif style == "breakbeat":
+        for beat in (0.0, 1.5, 2.5) + ((3.25,) if bar % 2 == 1 else ()):
+            events.append(("kick", beat, 0.92, 0.0))
+        for beat in (1.0, 3.0):
+            events.append(("snare", beat, 0.68, 0.0))
+        events.append(("snare", 2.25, 0.30, -0.15))
+        for step in range(16):
+            voice = "hat_open" if step in (6, 14) else "hat_closed"
+            gain = 0.22 if voice == "hat_open" else (0.17 if step % 2 == 0 else 0.10)
+            events.append((voice, step * 0.25, gain, 0.20))
+    else:
+        use_snare = style in ("four_on_the_floor", "boss_rush")
+        use_open_off = bool(section.get("open_hat", False))
+        use_16th_hats = bool(section.get("hats_16th", style != "hats_kick"))
+        for beat in range(4):
+            if not (bar in breath_bars and beat >= 2):
+                events.append(("kick", float(beat), 0.94, 0.0))
+            if use_snare and beat in (1, 3) and not (bar in breath_bars and beat == 3):
+                events.append(("snare", float(beat), 0.58, 0.0))
+            events.append(
+                (
+                    "hat_open" if use_open_off else "hat_closed",
+                    beat + 0.5,
+                    0.22 if use_open_off else 0.30,
+                    0.25,
+                )
+            )
+            if use_16th_hats:
+                for sub in (0.25, 0.75):
+                    events.append(("hat_closed", beat + sub, 0.12, -0.28))
+        if style == "boss_rush" and bar % 2 == 1:
+            events.append(("snare", 3.5, 0.45, 0.0))
+
+    if bar in snare_roll_bars:
+        steps = 4 if bar == min(snare_roll_bars) and len(snare_roll_bars) > 1 else 8
+        start_beat = 3.0 if steps == 4 else 2.0
+        for step in range(steps):
+            gain = 0.18 + 0.5 * (step / 7.0)
+            events.append(("snare", start_beat + step * 0.25, gain, 0.1 * ((step % 2) * 2 - 1)))
+    return events
+
 
 def _section_for_bar(bar: int, sections: list[dict[str, Any]], defaults: dict[str, Any]) -> dict[str, Any]:
     """Resolve effective per-bar arrangement settings from `sections` + defaults."""
@@ -62,101 +265,34 @@ def _build_drums(
         sec = _section_for_bar(bar, sections, {"drums": default_style})
         style = sec.get("drums", default_style)
         bar_rel = bar * 4.0 * beat_sec
-        bar_abs = rep_offset_sec + bar_rel
-
-        if bar in final_kick_bars:
-            dsp.place_stereo(drums, kick, bar_abs, sr, gain=1.0)
-            kicks_all.append(bar_abs)
-            kicks_rel.append(bar_rel)
-
-        if not style or style == "none":
-            continue
-
-        if style == "half_kick":
-            for kb in (0.0, 2.0):
-                kt_rel = bar_rel + kb * beat_sec
-                dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.62)
-                kicks_all.append(rep_offset_sec + kt_rel)
-                kicks_rel.append(kt_rel)
-        elif style == "one_drop":
-            for kb in (0.0, 2.0) + ((3.5,) if bar % 2 == 1 else ()):
-                kt_rel = bar_rel + kb * beat_sec
-                dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.92)
-                kicks_all.append(rep_offset_sec + kt_rel)
-                kicks_rel.append(kt_rel)
-            dsp.place_stereo(drums, snare, bar_abs + 2.0 * beat_sec, sr, gain=0.48)
-            dsp.place_stereo(drums, rim, bar_abs + 1.0 * beat_sec, sr, gain=0.52, pan=-0.18)
-            dsp.place_stereo(drums, rim, bar_abs + 3.0 * beat_sec, sr, gain=0.46, pan=0.18)
-            for step in range(8):
-                is_open = step == 7 and bar % 2 == 1
-                dsp.place_stereo(
-                    drums,
-                    hat_o if is_open else hat_c,
-                    bar_abs + step * 0.5 * beat_sec,
-                    sr,
-                    gain=0.26 if is_open else 0.15,
-                    pan=0.22,
-                )
-        elif style == "breakbeat":
-            for kb in (0.0, 1.5, 2.5) + ((3.25,) if bar % 2 == 1 else ()):
-                kt_rel = bar_rel + kb * beat_sec
-                dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.92)
-                kicks_all.append(rep_offset_sec + kt_rel)
-                kicks_rel.append(kt_rel)
-            for sb in (1.0, 3.0):
-                dsp.place_stereo(drums, snare, bar_abs + sb * beat_sec, sr, gain=0.68)
-            dsp.place_stereo(drums, snare, bar_abs + 2.25 * beat_sec, sr, gain=0.30, pan=-0.15)
-            for step in range(16):
-                is_open = step in (6, 14)
-                dsp.place_stereo(
-                    drums,
-                    hat_o if is_open else hat_c,
-                    bar_abs + step * 0.25 * beat_sec,
-                    sr,
-                    gain=0.22 if is_open else (0.17 if step % 2 == 0 else 0.10),
-                    pan=0.20,
-                )
-        else:
-            # "four_on_the_floor", "hats_kick", or "boss_rush"
-            use_snare = style in ("four_on_the_floor", "boss_rush")
-            use_open_off = bool(sec.get("open_hat", False))
-            use_16th_hats = bool(sec.get("hats_16th", style != "hats_kick"))
-            for bt in range(4):
-                if not (bar in breath_bars and bt >= 2):
-                    kt_rel = bar_rel + bt * beat_sec
-                    dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.94)
-                    kicks_all.append(rep_offset_sec + kt_rel)
-                    kicks_rel.append(kt_rel)
-                if use_snare and bt in (1, 3) and not (bar in breath_bars and bt == 3):
-                    dsp.place_stereo(drums, snare, bar_abs + bt * beat_sec, sr, gain=0.58)
-                off_t = bar_abs + (bt + 0.5) * beat_sec
-                dsp.place_stereo(
-                    drums,
-                    hat_o if use_open_off else hat_c,
-                    off_t,
-                    sr,
-                    gain=0.22 if use_open_off else 0.30,
-                    pan=0.25,
-                )
-                if use_16th_hats:
-                    for sub in (0.25, 0.75):
-                        dsp.place_stereo(drums, hat_c, bar_abs + (bt + sub) * beat_sec, sr, gain=0.12, pan=-0.28)
-            if style == "boss_rush" and bar % 2 == 1:
-                dsp.place_stereo(drums, snare, bar_abs + 3.5 * beat_sec, sr, gain=0.45)
-
-        if bar in snare_roll_bars:
-            steps = 4 if bar == min(snare_roll_bars) and len(snare_roll_bars) > 1 else 8
-            start_b = 3.0 if steps == 4 else 2.0
-            for k in range(steps):
-                t = bar_abs + (start_b + k * 0.25) * beat_sec
-                g = 0.18 + 0.5 * (k / 7.0)
-                dsp.place_stereo(drums, snare, t, sr, gain=g, pan=0.1 * ((k % 2) * 2 - 1))
+        voices = {
+            "kick": kick,
+            "snare": snare,
+            "rim": rim,
+            "hat_closed": hat_c,
+            "hat_open": hat_o,
+        }
+        for voice, beat, gain, pan in _drum_events_for_bar(
+            bar,
+            style,
+            sec,
+            breath_bars,
+            snare_roll_bars,
+            final_kick_bars,
+        ):
+            event_rel = bar_rel + beat * beat_sec
+            event_abs = rep_offset_sec + event_rel
+            dsp.place_stereo(drums, voices[voice], event_abs, sr, gain=gain, pan=pan)
+            if voice == "kick":
+                kicks_all.append(event_abs)
+                kicks_rel.append(event_rel)
 
     return kicks_all, kicks_rel
 
 
 def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[np.ndarray, dict[str, Any]]:
     """Render a parsed `*.track.json` specification into `(stereo_audio, timeline_dict)`."""
+    validate_track_spec(spec)
     meta = spec["meta"]
     bpm = float(meta["bpm"])
     bars = int(meta["bars"])
@@ -168,8 +304,6 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     loop_dur = bars * 4.0 * beat_sec
     n_loop = int(round(loop_dur * sr))
     n_total = n_loop * reps
-    rng = np.random.default_rng(seed)
-
     inst = spec.get("instruments", {})
     patterns = spec["patterns"]
     dsp_cfg = spec.get("dsp", {})
@@ -224,6 +358,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     lead_events: list[dict[str, float | int]] = []
 
     for rep in range(reps):
+        rng = np.random.default_rng(seed)
         rep_off = rep * loop_dur
         k_all, k_rel = _build_drums(
             drums, drum_style, bars, beat_sec, rep_off, sr, rng, sections, fx_cfg
@@ -364,13 +499,21 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     # Optional STFT filter sweep on pad (and optional arp filter sweep)
     cut_points = dsp_cfg.get("pad_cutoff_points")
     if cut_points and np.any(pad):
-        pts = [(float(p[0]) * reps * loop_dur, float(p[1])) for p in cut_points]
+        pts = [
+            (float(rep * loop_dur + float(p[0]) * loop_dur), float(p[1]))
+            for rep in range(reps)
+            for p in cut_points
+        ]
         lpf = dsp.lowpass_fn(pts, order=2.0)
         pad = np.stack([dsp.stft_filter(pad[ch], sr, lpf) for ch in range(2)])
 
     arp_cut_points = dsp_cfg.get("arp_cutoff_points")
     if arp_cut_points and np.any(arp):
-        pts_a = [(float(p[0]) * reps * loop_dur, float(p[1])) for p in arp_cut_points]
+        pts_a = [
+            (float(rep * loop_dur + float(p[0]) * loop_dur), float(p[1]))
+            for rep in range(reps)
+            for p in arp_cut_points
+        ]
         lpf_a = dsp.lowpass_fn(pts_a, order=1.5)
         arp = np.stack([dsp.stft_filter(arp[ch], sr, lpf_a) for ch in range(2)])
 
@@ -387,6 +530,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     if delay_beats > 0.0 and delay_fb > 0.0:
         lead = dsp.pingpong_delay(lead, sr, delay_s=beat_sec * delay_beats, fb=delay_fb)
 
+    rng = np.random.default_rng(seed)
     ir = dsp.make_stereo_reverb_ir(
         sr,
         rng,
@@ -413,6 +557,8 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         mono_below_hz=float(dsp_cfg.get("mid_side_mono_hz", 130.0)),
         side_width=float(dsp_cfg.get("mid_side_width", 1.25)),
     )
+    if is_loop:
+        shaped = dsp.repair_loop_seam(shaped, sr)
     loop_stereo = dsp.master_limit(
         shaped,
         drive=float(dsp_cfg.get("drive", 1.32)),
@@ -500,7 +646,7 @@ def export_track_midi(
     into `bass_sub`. Set `per_track_drum_kits=True` for a Logic-Pro-only MIDI where
     each drum track carries a distinct GM Drum Kit Program Change (not FluidSynth-safe).
     """
-    spec = json.loads(Path(track_json).read_text(encoding="utf-8"))
+    spec = validate_track_spec(json.loads(Path(track_json).read_text(encoding="utf-8")))
     meta = spec["meta"]
     bpm = float(meta["bpm"])
     bars = int(meta["bars"])
@@ -594,46 +740,40 @@ def export_track_midi(
         style = sec.get("drums", drum_style)
         b0 = bar * bar_ticks
 
-        if bar in final_kick_bars:
-            add_note("drums", 9, b0, 120, 36, 118)
         if bar in impact_bars:
             add_note("drums", 9, b0, 240, 49, 108)  # Crash cymbal on act drops
 
-        if style and style != "none":
-            if style == "half_kick":
-                for bt in (0, 2):
-                    add_note("drums", 9, b0 + bt * tpqn, 120, 36, 85)
-            elif style == "one_drop":
-                for bt in (0, 2):
-                    add_note("drums", 9, b0 + bt * tpqn, 120, 36, 112)
-                if bar % 2 == 1:
-                    add_note("drums", 9, b0 + int(3.5 * tpqn), 120, 36, 92)
-                add_note("drums", 9, b0 + tpqn, 100, 37, 98)
-                add_note("drums", 9, b0 + 2 * tpqn, 120, 38, 104)
-                add_note("drums", 9, b0 + 3 * tpqn, 100, 37, 92)
-                for step in range(8):
-                    is_open = step == 7 and bar % 2 == 1
-                    add_note("drums", 9, b0 + step * (tpqn // 2), 80, 46 if is_open else 42, 78 if is_open else 64)
-            else:
-                use_snare = style in ("four_on_the_floor", "boss_rush")
-                use_open_off = bool(sec.get("open_hat", False))
-                use_16th_hats = bool(sec.get("hats_16th", style != "hats_kick"))
-                for bt in range(4):
-                    if not (bar in breath_bars and bt >= 2):
-                        add_note("drums", 9, b0 + bt * tpqn, 120, 36, 114)
-                    if use_snare and bt in (1, 3) and not (bar in breath_bars and bt == 3):
-                        add_note("drums", 9, b0 + bt * tpqn, 120, 38, 96)
-                    add_note("drums", 9, b0 + bt * tpqn + tpqn // 2, 100, 46 if use_open_off else 42, 76)
-                    if use_16th_hats:
-                        for sub in (0.25, 0.75):
-                            add_note("drums", 9, b0 + bt * tpqn + int(sub * tpqn), 60, 42, 54)
-
-        if bar in snare_roll_bars:
-            steps = 4 if bar == min(snare_roll_bars) and len(snare_roll_bars) > 1 else 8
-            start_b = 3.0 if steps == 4 else 2.0
-            for k in range(steps):
-                tk = b0 + int((start_b + k * 0.25) * tpqn)
-                add_note("drums", 9, tk, 70, 38, int(45 + 75 * (k / 7.0)))
+        voice_pitch = {
+            "kick": 36,
+            "snare": 38,
+            "rim": 37,
+            "hat_closed": 42,
+            "hat_open": 46,
+        }
+        voice_duration = {
+            "kick": 120,
+            "snare": 120,
+            "rim": 100,
+            "hat_closed": 60,
+            "hat_open": 80,
+        }
+        for event in _drum_events_for_bar(
+            bar,
+            style,
+            sec,
+            breath_bars,
+            snare_roll_bars,
+            final_kick_bars,
+        ):
+            voice, beat, gain, _ = event
+            add_note(
+                "drums",
+                9,
+                b0 + int(round(beat * tpqn)),
+                voice_duration[voice],
+                voice_pitch[voice],
+                max(1, min(127, int(round(gain * 127)))),
+            )
 
     for ci, chord_entry in enumerate(chords):
         chord_notes, bass_root = chord_entry[0], int(chord_entry[1])
