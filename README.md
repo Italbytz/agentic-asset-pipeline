@@ -48,3 +48,7 @@ Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmp
     ```bash
     PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.qa --project path/to/project --gallery --out /tmp/shots
     ```
+
+## Hörvergleich
+
+Unter [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) liegt ein direkter 1:1-Vergleich derselben 5-Akt-Komposition über alle Workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_creator_studio.ogg`).
