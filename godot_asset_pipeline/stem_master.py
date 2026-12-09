@@ -161,6 +161,8 @@ def master_stems(
         dur_out = dur_total
         kicks_out = [round(t, 4) for t in kick_times]
 
+    if loop_2x:
+        final_stereo = dsp.repair_loop_seam(final_stereo, sr)
     final_stereo = dsp.master_limit(final_stereo, drive=1.4, peak=0.89)
 
     os.makedirs(out_dir, exist_ok=True)
