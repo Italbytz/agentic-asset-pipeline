@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from typing import Any
 import numpy as np
 
 from . import dsp_mastering as dsp
+from . import midi_master
 
 
 def _section_for_bar(bar: int, sections: list[dict[str, Any]], defaults: dict[str, Any]) -> dict[str, Any]:
@@ -468,16 +470,208 @@ def render_track_file(
     return result
 
 
+def _encode_midi_track(name: str, evs: list[tuple[int, bytes]], tempo_us: int | None = None) -> bytes:
+    """Encode a single Format-1 MIDI track with track name and sorted (tick, msg) events."""
+    trk = bytearray()
+    name_bytes = name.encode("ascii", errors="replace")
+    trk.extend(b"\x00\xFF\x03" + midi_master._encode_vlq(len(name_bytes)) + name_bytes)
+    if tempo_us is not None:
+        trk.extend(b"\x00\xFF\x51\x03" + tempo_us.to_bytes(3, "big"))
+    last_tick = 0
+    for tick, msg in sorted(evs, key=lambda x: x[0]):
+        dt = max(0, tick - last_tick)
+        last_tick = tick
+        trk.extend(midi_master._encode_vlq(dt))
+        trk.extend(msg)
+    trk.extend(b"\x00\xFF\x2F\x00")
+    return b"MTrk" + struct.pack(">I", len(trk)) + bytes(trk)
+
+
+def export_track_midi(track_json: str | Path, out_mid: str | Path) -> Path:
+    """Export any `*.track.json` as a Logic-Pro-compliant Format-1 Multi-Track MIDI."""
+    spec = json.loads(Path(track_json).read_text(encoding="utf-8"))
+    meta = spec["meta"]
+    bpm = float(meta["bpm"])
+    bars = int(meta["bars"])
+    tpqn = 480
+    bar_ticks = tpqn * 4
+    tempo_us = int(round(60_000_000.0 / bpm))
+
+    inst = spec.get("instruments", {})
+    patterns = spec["patterns"]
+    sections = spec.get("sections", [])
+    fx_cfg = spec.get("fx", {})
+
+    chords = patterns["chords"]
+    bars_per_chord = max(1, bars // len(chords))
+    drum_style = inst.get("drums", {}).get("style", "four_on_the_floor")
+    bass_synth = inst.get("bass", {}).get("synth", "sub_bass")
+    pad_synth = inst.get("pad", {}).get("synth", "supersaw")
+    pad_skank = bool(inst.get("pad", {}).get("skank", False))
+    arp_enabled = bool(inst.get("arp", {}).get("enabled", True))
+    arp_step_beats = float(patterns.get("arp_step_beats", 0.25))
+    bass_steps = patterns.get(
+        "bass_pattern",
+        [[i * 0.5, 12 if i % 4 == 3 else 0, 0.45, 1.0] for i in range(8)],
+    )
+    lead_notes = patterns.get("lead", [])
+
+    # Use GM programs < 96 so Logic Pro maps every track to a Software Instrument
+    bass_prog = 33 if bass_synth == "karplus_strong" else 38
+    pad_prog = 16 if pad_synth == "drawbar_organ" else 89
+    lead_prog = 12 if inst.get("lead", {}).get("synth") == "karplus_strong" else 80
+
+    tracks: dict[str, list[tuple[int, bytes]]] = {
+        "drums": [],
+        "bass": [(0, bytes([0xC1, bass_prog]))],
+        "pad": [(0, bytes([0xC2, pad_prog]))],
+        "arp": [(0, bytes([0xC3, 81]))],
+        "lead": [(0, bytes([0xC4, lead_prog]))],
+    }
+
+    def add_note(tname: str, ch: int, start_t: int, dur_t: int, pitch: int, vel: int = 100) -> None:
+        p = max(0, min(127, int(pitch)))
+        v = max(1, min(127, int(vel)))
+        tracks[tname].append((start_t, bytes([0x90 | ch, p, v])))
+        tracks[tname].append((start_t + max(1, dur_t), bytes([0x80 | ch, p, 0])))
+
+    sec_defaults = {
+        "drums": drum_style,
+        "bass": bass_synth,
+        "bass_gain": 1.0,
+        "arp_gain": 1.0 if arp_enabled else 0.0,
+        "pad_gain": 1.0,
+    }
+
+    breath_bars = set(int(b) for b in fx_cfg.get("breath_bars", []))
+    snare_roll_bars = set(int(b) for b in fx_cfg.get("snare_rolls", []))
+    final_kick_bars = set(int(b) for b in fx_cfg.get("final_kicks", []))
+    impact_bars = set(int(b) for b in fx_cfg.get("impacts", []))
+
+    for bar in range(bars):
+        sec = _section_for_bar(bar, sections, sec_defaults)
+        style = sec.get("drums", drum_style)
+        b0 = bar * bar_ticks
+
+        if bar in final_kick_bars:
+            add_note("drums", 9, b0, 120, 36, 118)
+        if bar in impact_bars:
+            add_note("drums", 9, b0, 240, 49, 108)  # Crash cymbal on act drops
+
+        if style and style != "none":
+            if style == "half_kick":
+                for bt in (0, 2):
+                    add_note("drums", 9, b0 + bt * tpqn, 120, 36, 85)
+            elif style == "one_drop":
+                for bt in (0, 2):
+                    add_note("drums", 9, b0 + bt * tpqn, 120, 36, 112)
+                if bar % 2 == 1:
+                    add_note("drums", 9, b0 + int(3.5 * tpqn), 120, 36, 92)
+                add_note("drums", 9, b0 + tpqn, 100, 37, 98)
+                add_note("drums", 9, b0 + 2 * tpqn, 120, 38, 104)
+                add_note("drums", 9, b0 + 3 * tpqn, 100, 37, 92)
+                for step in range(8):
+                    is_open = step == 7 and bar % 2 == 1
+                    add_note("drums", 9, b0 + step * (tpqn // 2), 80, 46 if is_open else 42, 78 if is_open else 64)
+            else:
+                use_snare = style in ("four_on_the_floor", "boss_rush")
+                use_open_off = bool(sec.get("open_hat", False))
+                use_16th_hats = bool(sec.get("hats_16th", style != "hats_kick"))
+                for bt in range(4):
+                    if not (bar in breath_bars and bt >= 2):
+                        add_note("drums", 9, b0 + bt * tpqn, 120, 36, 114)
+                    if use_snare and bt in (1, 3) and not (bar in breath_bars and bt == 3):
+                        add_note("drums", 9, b0 + bt * tpqn, 120, 38, 96)
+                    add_note("drums", 9, b0 + bt * tpqn + tpqn // 2, 100, 46 if use_open_off else 42, 76)
+                    if use_16th_hats:
+                        for sub in (0.25, 0.75):
+                            add_note("drums", 9, b0 + bt * tpqn + int(sub * tpqn), 60, 42, 54)
+
+        if bar in snare_roll_bars:
+            steps = 4 if bar == min(snare_roll_bars) and len(snare_roll_bars) > 1 else 8
+            start_b = 3.0 if steps == 4 else 2.0
+            for k in range(steps):
+                tk = b0 + int((start_b + k * 0.25) * tpqn)
+                add_note("drums", 9, tk, 70, 38, int(45 + 75 * (k / 7.0)))
+
+    for ci, chord_entry in enumerate(chords):
+        chord_notes, bass_root = chord_entry[0], int(chord_entry[1])
+        bar0 = ci * bars_per_chord
+        t0 = bar0 * bar_ticks
+        sec_c = _section_for_bar(bar0, sections, sec_defaults)
+        if float(sec_c.get("pad_gain", 1.0)) > 0.0:
+            if pad_skank:
+                for b_idx in range(bars_per_chord):
+                    for bt in range(4):
+                        sk_t = t0 + b_idx * bar_ticks + bt * tpqn + tpqn // 2
+                        for m in chord_notes:
+                            add_note("pad", 2, sk_t, int(0.28 * tpqn), m, 76)
+            else:
+                dur_chord = bars_per_chord * bar_ticks - 20
+                for m in chord_notes:
+                    add_note("pad", 2, t0, dur_chord, m, 74)
+
+        for b_idx in range(bars_per_chord):
+            cur_bar = bar0 + b_idx
+            sec_b = _section_for_bar(cur_bar, sections, sec_defaults)
+            b_start = cur_bar * bar_ticks
+            cur_bass = sec_b.get("bass", bass_synth)
+            cur_bass_g = float(sec_b.get("bass_gain", 1.0))
+            if cur_bass and cur_bass != "none" and cur_bass_g > 0.0:
+                if cur_bass == "sub_pad":
+                    add_note("bass", 1, b_start, bar_ticks - 20, bass_root, 88)
+                else:
+                    for off_b, semi, dur_b, rel_g in bass_steps:
+                        add_note(
+                            "bass",
+                            1,
+                            b_start + int(round(float(off_b) * tpqn)),
+                            int(round(float(dur_b) * tpqn)),
+                            bass_root + int(semi),
+                            int(round(105 * cur_bass_g * float(rel_g))),
+                        )
+
+            cur_arp_g = float(sec_b.get("arp_gain", 1.0 if arp_enabled else 0.0))
+            if cur_arp_g > 0.0:
+                seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [chord_notes[-1] + 12]
+                n_steps = int(round(4.0 / arp_step_beats))
+                step_t = int(round(arp_step_beats * tpqn))
+                for k in range(n_steps):
+                    vel = int(round((92 if k % 4 == 0 else 68) * min(1.0, cur_arp_g)))
+                    add_note("arp", 3, b_start + k * step_t, max(10, step_t - 20), seq[k % len(seq)] + 12, vel)
+
+    for bar_i, bt_in_bar, midi_note, dur_b in lead_notes:
+        tl = int(round((float(bar_i) * 4.0 + float(bt_in_bar)) * tpqn))
+        dl = int(round(float(dur_b) * tpqn)) - 20
+        add_note("lead", 4, tl, dl, int(midi_note), 106)
+
+    track_order = ["drums", "bass", "pad", "arp", "lead"]
+    encoded_tracks = [
+        _encode_midi_track(name, tracks[name], tempo_us=tempo_us if idx == 0 else None)
+        for idx, name in enumerate(track_order)
+    ]
+    out_path = Path(out_mid)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    hdr = b"MThd" + struct.pack(">IHHH", 6, 1, len(encoded_tracks), tpqn)
+    out_path.write_bytes(hdr + b"".join(encoded_tracks))
+    return out_path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render a *.track.json composition via pure NumPy DSP.")
     parser.add_argument("track", help="Path to *.track.json")
     parser.add_argument("--out-dir", required=True, help="Output directory")
     parser.add_argument("--ogg", action="store_true", help="Also encode .ogg via sox/ffmpeg")
     parser.add_argument("--mp3", action="store_true", help="Also encode .mp3 via ffmpeg")
+    parser.add_argument("--midi", action="store_true", help="Also export Format-1 Multi-Track MIDI")
     args = parser.parse_args(argv)
 
     res = render_track_file(args.track, args.out_dir, make_ogg=args.ogg, make_mp3=args.mp3)
     print(f"Rendered {os.path.basename(args.track)} ({res['duration']}s) -> {res['wav']}")
+    if args.midi:
+        stem = Path(args.track).name.replace(".track.json", "").replace(".json", "")
+        mid_out = export_track_midi(args.track, Path(args.out_dir) / f"{stem}.mid")
+        print(f"Exported Format-1 MIDI -> {mid_out}")
     return 0
 
 

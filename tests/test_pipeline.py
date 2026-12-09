@@ -163,6 +163,14 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertEqual(len(tl_ma["kicks"]), 2)
         self.assertEqual(stereo_ma.shape[0], 2)
 
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "m.track.json"
+            mid_p = Path(tmp) / "m.mid"
+            spec_p.write_text(json.dumps(multi_act), encoding="utf-8")
+            track_spec.export_track_midi(spec_p, mid_p)
+            raw = mid_p.read_bytes()
+            self.assertTrue(raw.startswith(b"MThd\x00\x00\x00\x06\x00\x01\x00\x05"))
+
 
 if __name__ == "__main__":
     unittest.main()
