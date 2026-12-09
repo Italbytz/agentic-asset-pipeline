@@ -340,6 +340,22 @@ def master_limit(stereo: np.ndarray, drive: float = 1.5, peak: float = 0.89) -> 
     return warm * (peak / (np.max(np.abs(warm)) + 1e-9))
 
 
+def repair_loop_seam(stereo: np.ndarray, sr: int, fade_ms: float = 10.0) -> np.ndarray:
+    """Smoothly align the final sample with the first sample of a loop."""
+    if stereo.ndim != 2 or stereo.shape[0] != 2:
+        raise ValueError("loop audio must have shape (2, samples)")
+    n_fade = min(stereo.shape[1] - 1, max(2, int(round(sr * fade_ms / 1000.0))))
+    if n_fade < 2:
+        return stereo.copy()
+
+    out = stereo.copy()
+    delta = out[:, 0] - out[:, -1]
+    t = np.linspace(0.0, 1.0, n_fade)
+    smoothstep = t * t * (3.0 - 2.0 * t)
+    out[:, -n_fade:] += delta[:, None] * smoothstep[None, :]
+    return out
+
+
 def mid_side_shape(
     stereo: np.ndarray,
     sr: int,
