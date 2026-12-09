@@ -196,6 +196,15 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertIn("drums_snare", tracks)
             self.assertIn("drums_hats", tracks)
 
+            logic_mid = Path(tmp) / "sample_logic.mid"
+            ltracks = midi_master.split_midi_for_logic(str(mid_p), str(logic_mid), per_track_drum_kits=True)
+            self.assertIn("drums_kick", ltracks)
+            self.assertIn(b"\xC9\x18", logic_mid.read_bytes())  # 24 Electronic on drums_snare
+            tpqn, evs = midi_master.parse_midi(str(mid_p))
+            stems, kicks, _ = midi_master.classify_events(tpqn, evs)
+            self.assertGreater(len(kicks), 0)
+            self.assertIn("drums", stems)
+
             md_p = logic_patches.write_midi_logic_mapping(mid_p)
             self.assertTrue(md_p.is_file())
             self.assertIn("drums_kick", md_p.read_text(encoding="utf-8"))

@@ -711,14 +711,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ogg", action="store_true", help="Also encode .ogg via sox/ffmpeg")
     parser.add_argument("--mp3", action="store_true", help="Also encode .mp3 via ffmpeg")
     parser.add_argument("--midi", action="store_true", help="Also export Format-1 Multi-Track MIDI")
+    parser.add_argument("--logic-midi", action="store_true", help="Also export Logic-Pro-only *_logic.mid with per-track drum kits")
     args = parser.parse_args(argv)
 
     res = render_track_file(args.track, args.out_dir, make_ogg=args.ogg, make_mp3=args.mp3)
     print(f"Rendered {os.path.basename(args.track)} ({res['duration']}s) -> {res['wav']}")
+    stem = Path(args.track).name.replace(".track.json", "").replace(".json", "")
     if args.midi:
-        stem = Path(args.track).name.replace(".track.json", "").replace(".json", "")
         mid_out = export_track_midi(args.track, Path(args.out_dir) / f"{stem}.mid")
         print(f"Exported Format-1 MIDI -> {mid_out}")
+    if args.logic_midi:
+        lmid_out = export_track_midi(
+            args.track,
+            Path(args.out_dir) / f"{stem}_logic.mid",
+            per_track_drum_kits=True,
+        )
+        print(f"Exported Logic MIDI -> {lmid_out}")
     return 0
 
 

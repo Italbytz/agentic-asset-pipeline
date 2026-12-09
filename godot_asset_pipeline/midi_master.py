@@ -311,12 +311,17 @@ def _default_drum_kit_for_name(path: str) -> int:
     return 0
 
 
-def split_midi_for_logic(in_mid: str, out_mid: str | None = None) -> list[str]:
+def split_midi_for_logic(
+    in_mid: str,
+    out_mid: str | None = None,
+    per_track_drum_kits: bool = False,
+) -> list[str]:
     """Rewrite a MIDI file as Format-1 with drums split into kick/snare/hats/perc/fx.
 
-    Sound-neutral for FluidSynth/midi_master (all drum notes stay on MIDI channel 10),
-    while giving Logic Pro separate tracks for each drum group and melodic channel.
-    Returns the list of written track names.
+    By default (`per_track_drum_kits=False`), all drum tracks use the same GM kit so
+    the file remains 100% sound-neutral for FluidSynth/midi_master. Set
+    `per_track_drum_kits=True` to assign distinct GM drum kits per sub-track and map
+    GM >= 96 programs to safe Software Instrument programs (< 96) for Logic Pro.
     """
     tpqn, events = parse_midi(in_mid)
     target = out_mid or in_mid
@@ -344,7 +349,12 @@ def split_midi_for_logic(in_mid: str, out_mid: str | None = None) -> list[str]:
             mtype = st & 0xF0
             msg = bytes([st]) + ev["data"]
             if mtype == 0xC0:
-                ch_programs[ch] = ev["data"][0]
+                prog_val = ev["data"][0]
+                if per_track_drum_kits and ch != 9 and prog_val >= 96:
+                    # Map GM >= 96 (e.g. 107 Koto, 114 Steel Drums) to safe Software Instrument programs
+                    prog_val = 25 if prog_val == 107 else 12
+                    msg = bytes([st, prog_val])
+                ch_programs[ch] = prog_val
             if ch == 9:
                 if mtype in (0x80, 0x90):
                     drum_tracks[_drum_subtrack(ev["data"][0])].append((tk, msg))
@@ -379,14 +389,25 @@ def split_midi_for_logic(in_mid: str, out_mid: str | None = None) -> list[str]:
     first_drum = True
     has_drum_prog = any((m[0] & 0xF0) == 0xC0 for _, m in drum_ctrl)
     default_kit = _default_drum_kit_for_name(in_mid)
+    per_track_kits = {
+        "drums_kick": default_kit if default_kit != 0 else 25,
+        "drums_snare": 24,
+        "drums_hats": 16,
+        "drums_perc": 32,
+        "drums_fx": 48,
+    }
     for dname in ("drums_kick", "drums_snare", "drums_hats", "drums_perc", "drums_fx"):
         evs = drum_tracks[dname]
         if _has_notes(evs):
             prefix: list[tuple[int, bytes]] = []
-            if not has_drum_prog and default_kit != 0:
+            if per_track_drum_kits:
+                prefix.append((0, bytes([0xC9, per_track_kits[dname]])))
+            elif not has_drum_prog and default_kit != 0:
                 prefix.append((0, bytes([0xC9, default_kit])))
-            if first_drum and drum_ctrl:
-                prefix.extend(drum_ctrl)
+            if first_drum:
+                for tk_c, msg_c in drum_ctrl:
+                    if not (per_track_drum_kits and (msg_c[0] & 0xF0) == 0xC0):
+                        prefix.append((tk_c, msg_c))
             if prefix:
                 evs = prefix + evs
             first_drum = False
