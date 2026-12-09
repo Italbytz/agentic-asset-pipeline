@@ -12,5 +12,5 @@
 | `bass_sub` | `Synthesizer -> Bass -> Deep Sub Bass` | `Synthesizer -> Bass -> Full Sub` |
 | `bass` | `Synthesizer -> Bass -> Big Saw Bass` | `Synthesizer -> Bass -> Deep Sub Bass` |
 | `pad` | `Synthesizer -> Pad -> Analog Poly Ensemble` | `Synthesizer -> Pad -> Analog Waves` |
-| `arp` | `Synthesizer -> Plucked -> Air Brakes Pluck` | `Synthesizer -> Plucked -> Cloudy Plucked Synth` |
+| `arp` | `Synthesizer -> Plucked -> Drop Saw Pluck` | `Synthesizer -> Plucked -> Future Rave Pluck` |
 | `lead` | `Synthesizer -> Lead -> Anthemic Lead` | `Synthesizer -> Lead -> Arcade Square Lead` |

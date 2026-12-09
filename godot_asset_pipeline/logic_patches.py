@@ -258,8 +258,8 @@ def suggest_logic_mapping(
     if arp_enabled:
         rows.append({
             "track": "arp",
-            "patch": _pick_verified(["Synthesizer -> Plucked -> Air Brakes Pluck"], cat),
-            "alt": _pick_verified(["Synthesizer -> Plucked -> Cloudy Plucked Synth"], cat),
+            "patch": _pick_verified(["Synthesizer -> Plucked -> Drop Saw Pluck"], cat),
+            "alt": _pick_verified(["Synthesizer -> Plucked -> Future Rave Pluck"], cat),
         })
 
     if lead_synth == "karplus_strong":
