@@ -28,6 +28,7 @@ import numpy as np
 
 from . import dsp_mastering as dsp
 from . import midi_master
+from .dependencies import require_executable
 
 KNOWN_ROLES = ("drums", "bass", "pad", "lead")
 SUPPORTED_EXTS = (".wav", ".aif", ".aiff", ".mp3", ".ogg", ".flac")
@@ -35,10 +36,11 @@ SUPPORTED_EXTS = (".wav", ".aif", ".aiff", ".mp3", ".ogg", ".flac")
 
 def load_audio_ffmpeg(path: str, sr: int = dsp.SR_DEFAULT) -> np.ndarray:
     """Decode any Logic Pro / DAW audio file (24-bit, 48kHz, AIFF, etc.) to float64 (2, N)."""
+    ffmpeg_bin = require_executable("ffmpeg", "decoding DAW audio stems")
     with tempfile.TemporaryDirectory() as tmp:
         tmp_wav = os.path.join(tmp, "norm.wav")
         subprocess.run(
-            ["ffmpeg", "-y", "-i", path, "-ar", str(sr), "-ac", "2", "-c:a", "pcm_s16le", tmp_wav],
+            [ffmpeg_bin, "-y", "-i", path, "-ar", str(sr), "-ac", "2", "-c:a", "pcm_s16le", tmp_wav],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
