@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import struct
 import subprocess
 import wave
@@ -11,6 +10,8 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
+
+from .dependencies import require_executable
 
 _REPO_SF2 = Path(__file__).resolve().parent.parent / "sf2" / "GeneralUser-GS.sf2"
 _SIBLING_GENERALUSER = (
@@ -37,7 +38,9 @@ def find_soundfont(extra_candidates: Iterable[str] = ()) -> str | None:
     GeneralUser-GS.sf2 into ``sf2/GeneralUser-GS.sf2`` (gitignored) or set ``ARCADE_SF2``.
     """
     env_sf2 = os.environ.get("ARCADE_SF2")
-    candidates = (*extra_candidates, *((env_sf2,) if env_sf2 else ()), *DEFAULT_SF2_CANDIDATES)
+    if env_sf2:
+        return env_sf2 if Path(env_sf2).is_file() else None
+    candidates = (*extra_candidates, *DEFAULT_SF2_CANDIDATES)
     for path in candidates:
         if path and os.path.exists(path):
             return path
@@ -179,10 +182,12 @@ def render_midi_loop(
         tmp_mid = out_ogg.parent / f"_tmp_{stem}.mid"
     tmp_wav = out_ogg.parent / f"_tmp_{stem}.wav"
     tmp_mid.write_bytes(midi_bytes)
+    fluidsynth_bin = require_executable("fluidsynth", "rendering MIDI audio")
+    ffmpeg_bin = require_executable("ffmpeg", "encoding the rendered MIDI as Ogg Vorbis")
 
     try:
         subprocess.run(
-            ["fluidsynth", "-ni", "-R", "1", "-C", "1", "-g", "1.0", "-F", str(tmp_wav), "-r", str(sr), sf2, str(tmp_mid)],
+            [fluidsynth_bin, "-ni", "-R", "1", "-C", "1", "-g", "1.0", "-F", str(tmp_wav), "-r", str(sr), sf2, str(tmp_mid)],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -190,7 +195,7 @@ def render_midi_loop(
         loop_frames = int(round(sr * bars_count * 4 * (60.0 / float(bpm))))
         normalize_wav(tmp_wav, target_peak=0.88, slice_frames=(loop_frames, loop_frames * 2))
         subprocess.run(
-            ["ffmpeg", "-y", "-i", str(tmp_wav), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-b:a", "192k", str(out_ogg)],
+            [ffmpeg_bin, "-y", "-i", str(tmp_wav), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-b:a", "192k", str(out_ogg)],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -223,22 +228,23 @@ def save_dsp_ogg(
 
     try:
         src_for_ffmpeg = tmp_wav
-        if shutil.which("sox") and sox_fx:
+        if sox_fx:
+            sox_bin = require_executable("sox", "processing requested SoX audio effects")
             subprocess.run(
-                ["sox", str(tmp_wav), str(tmp_sox), *sox_fx],
+                [sox_bin, str(tmp_wav), str(tmp_sox), *sox_fx],
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             src_for_ffmpeg = tmp_sox
 
-        if shutil.which("ffmpeg"):
-            subprocess.run(
-                ["ffmpeg", "-y", "-i", str(src_for_ffmpeg), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-b:a", "192k", str(out_ogg)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+        ffmpeg_bin = require_executable("ffmpeg", "encoding DSP audio as Ogg Vorbis")
+        subprocess.run(
+            [ffmpeg_bin, "-y", "-i", str(src_for_ffmpeg), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-b:a", "192k", str(out_ogg)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     finally:
         tmp_wav.unlink(missing_ok=True)
         tmp_sox.unlink(missing_ok=True)
