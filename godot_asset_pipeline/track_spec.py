@@ -1,5 +1,8 @@
 """Declarative JSON track specification (`*.track.json`) and pure NumPy DSP renderer.
 
+Supports both seamless game loops (`meta.loop = true`, 2x-loop-trick) and full
+multi-act demoscene / cinematic arrangements (`meta.loop = false`, `sections`, `fx`).
+
 Usage:
   python3 -m godot_asset_pipeline.track_spec path/to/track.track.json --out-dir /tmp/out [--ogg] [--mp3]
 """
@@ -19,14 +22,25 @@ import numpy as np
 from . import dsp_mastering as dsp
 
 
+def _section_for_bar(bar: int, sections: list[dict[str, Any]], defaults: dict[str, Any]) -> dict[str, Any]:
+    """Resolve effective per-bar arrangement settings from `sections` + defaults."""
+    resolved = dict(defaults)
+    for sec in sections:
+        if int(sec.get("start_bar", 0)) <= bar < int(sec.get("end_bar", 0)):
+            resolved.update(sec)
+    return resolved
+
+
 def _build_drums(
     drums: np.ndarray,
-    style: str,
+    default_style: str,
     bars: int,
     beat_sec: float,
     rep_offset_sec: float,
     sr: int,
     rng: np.random.Generator,
+    sections: list[dict[str, Any]],
+    fx_cfg: dict[str, Any],
 ) -> tuple[list[float], list[float]]:
     """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times)."""
     kick = dsp.synth_kick(sr, rng)
@@ -35,14 +49,34 @@ def _build_drums(
     hat_c = dsp.synth_hat(sr, rng, open_=False)
     hat_o = dsp.synth_hat(sr, rng, open_=True)
 
+    breath_bars = set(int(b) for b in fx_cfg.get("breath_bars", []))
+    snare_roll_bars = set(int(b) for b in fx_cfg.get("snare_rolls", []))
+    final_kick_bars = set(int(b) for b in fx_cfg.get("final_kicks", []))
+
     kicks_all: list[float] = []
     kicks_rel: list[float] = []
 
     for bar in range(bars):
+        sec = _section_for_bar(bar, sections, {"drums": default_style})
+        style = sec.get("drums", default_style)
         bar_rel = bar * 4.0 * beat_sec
         bar_abs = rep_offset_sec + bar_rel
 
-        if style == "one_drop":
+        if bar in final_kick_bars:
+            dsp.place_stereo(drums, kick, bar_abs, sr, gain=1.0)
+            kicks_all.append(bar_abs)
+            kicks_rel.append(bar_rel)
+
+        if not style or style == "none":
+            continue
+
+        if style == "half_kick":
+            for kb in (0.0, 2.0):
+                kt_rel = bar_rel + kb * beat_sec
+                dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.62)
+                kicks_all.append(rep_offset_sec + kt_rel)
+                kicks_rel.append(kt_rel)
+        elif style == "one_drop":
             for kb in (0.0, 2.0) + ((3.5,) if bar % 2 == 1 else ()):
                 kt_rel = bar_rel + kb * beat_sec
                 dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.92)
@@ -81,45 +115,64 @@ def _build_drums(
                     pan=0.20,
                 )
         else:
-            # "four_on_the_floor" or "boss_rush"
+            # "four_on_the_floor", "hats_kick", or "boss_rush"
+            use_snare = style in ("four_on_the_floor", "boss_rush")
+            use_open_off = bool(sec.get("open_hat", False))
+            use_16th_hats = bool(sec.get("hats_16th", style != "hats_kick"))
             for bt in range(4):
-                kt_rel = bar_rel + bt * beat_sec
-                dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.94)
-                kicks_all.append(rep_offset_sec + kt_rel)
-                kicks_rel.append(kt_rel)
-                if bt in (1, 3):
-                    dsp.place_stereo(drums, snare, bar_abs + bt * beat_sec, sr, gain=0.66)
-            if style == "boss_rush" and bar % 2 == 1:
-                dsp.place_stereo(drums, snare, bar_abs + 3.5 * beat_sec, sr, gain=0.45)
-            for step in range(16):
-                is_open = step % 4 == 2
+                if not (bar in breath_bars and bt >= 2):
+                    kt_rel = bar_rel + bt * beat_sec
+                    dsp.place_stereo(drums, kick, rep_offset_sec + kt_rel, sr, gain=0.94)
+                    kicks_all.append(rep_offset_sec + kt_rel)
+                    kicks_rel.append(kt_rel)
+                if use_snare and bt in (1, 3) and not (bar in breath_bars and bt == 3):
+                    dsp.place_stereo(drums, snare, bar_abs + bt * beat_sec, sr, gain=0.58)
+                off_t = bar_abs + (bt + 0.5) * beat_sec
                 dsp.place_stereo(
                     drums,
-                    hat_o if (style != "boss_rush" and step == 14) else hat_c,
-                    bar_abs + step * 0.25 * beat_sec,
+                    hat_o if use_open_off else hat_c,
+                    off_t,
                     sr,
-                    gain=0.24 if is_open else 0.12,
-                    pan=0.24 if step % 2 == 0 else -0.14,
+                    gain=0.22 if use_open_off else 0.30,
+                    pan=0.25,
                 )
+                if use_16th_hats:
+                    for sub in (0.25, 0.75):
+                        dsp.place_stereo(drums, hat_c, bar_abs + (bt + sub) * beat_sec, sr, gain=0.12, pan=-0.28)
+            if style == "boss_rush" and bar % 2 == 1:
+                dsp.place_stereo(drums, snare, bar_abs + 3.5 * beat_sec, sr, gain=0.45)
+
+        if bar in snare_roll_bars:
+            steps = 4 if bar == min(snare_roll_bars) and len(snare_roll_bars) > 1 else 8
+            start_b = 3.0 if steps == 4 else 2.0
+            for k in range(steps):
+                t = bar_abs + (start_b + k * 0.25) * beat_sec
+                g = 0.18 + 0.5 * (k / 7.0)
+                dsp.place_stereo(drums, snare, t, sr, gain=g, pan=0.1 * ((k % 2) * 2 - 1))
 
     return kicks_all, kicks_rel
 
 
 def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[np.ndarray, dict[str, Any]]:
-    """Render a parsed `*.track.json` specification into `(stereo_loop, timeline_dict)`."""
+    """Render a parsed `*.track.json` specification into `(stereo_audio, timeline_dict)`."""
     meta = spec["meta"]
     bpm = float(meta["bpm"])
     bars = int(meta["bars"])
     seed = int(meta.get("seed", 42))
+    is_loop = bool(meta.get("loop", True))
+    reps = 2 if is_loop else 1
+
     beat_sec = 60.0 / bpm
     loop_dur = bars * 4.0 * beat_sec
     n_loop = int(round(loop_dur * sr))
-    n_total = n_loop * 2
+    n_total = n_loop * reps
     rng = np.random.default_rng(seed)
 
     inst = spec.get("instruments", {})
     patterns = spec["patterns"]
     dsp_cfg = spec.get("dsp", {})
+    sections = spec.get("sections", [])
+    fx_cfg = spec.get("fx", {})
 
     chords = patterns["chords"]
     bars_per_chord = max(1, bars // len(chords))
@@ -129,6 +182,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     pad = np.zeros((2, n_total), dtype=np.float64)
     arp = np.zeros((2, n_total), dtype=np.float64)
     lead = np.zeros((2, n_total), dtype=np.float64)
+    fx = np.zeros((2, n_total), dtype=np.float64)
 
     drum_style = inst.get("drums", {}).get("style", "four_on_the_floor")
     bass_cfg = inst.get("bass", {})
@@ -154,37 +208,65 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     arp_step_beats = float(patterns.get("arp_step_beats", 0.25))
     lead_notes = patterns.get("lead", [])
 
+    sec_defaults = {
+        "drums": drum_style,
+        "bass": bass_synth,
+        "bass_gain": 1.0,
+        "arp_gain": 1.0 if arp_enabled else 0.0,
+        "pad_gain": 1.0,
+        "lead_bright": 1.0,
+    }
+
     kick_times_all: list[float] = []
     kick_times_loop: list[float] = []
     lead_events: list[dict[str, float | int]] = []
 
-    for rep in range(2):
+    for rep in range(reps):
         rep_off = rep * loop_dur
-        k_all, k_rel = _build_drums(drums, drum_style, bars, beat_sec, rep_off, sr, rng)
+        k_all, k_rel = _build_drums(
+            drums, drum_style, bars, beat_sec, rep_off, sr, rng, sections, fx_cfg
+        )
         kick_times_all.extend(k_all)
-        if rep == 1:
+        if rep == reps - 1:
             kick_times_loop = [round(t, 4) for t in k_rel]
+
+        # Impacts & Risers
+        if fx_cfg.get("impacts"):
+            imp = dsp.synth_impact(sr, rng)
+            for b in fx_cfg["impacts"]:
+                b_int = int(b)
+                dsp.place_stereo(fx, imp, rep_off + b_int * 4.0 * beat_sec, sr, gain=0.8 if b_int >= bars - 4 else 0.55)
+        if fx_cfg.get("risers"):
+            for b in fx_cfg["risers"]:
+                riser = dsp.synth_riser(4.0 * beat_sec, sr, rng)
+                dsp.place_stereo(fx, riser, rep_off + int(b) * 4.0 * beat_sec, sr, gain=0.32)
 
         # Chords, Pad, Bass, Arp
         for ci, chord_entry in enumerate(chords):
             chord_notes, bass_root = chord_entry[0], int(chord_entry[1])
-            c_start = rep_off + ci * bars_per_chord * 4.0 * beat_sec
+            bar0 = ci * bars_per_chord
+            sec_c = _section_for_bar(bar0, sections, sec_defaults)
+            c_start = rep_off + bar0 * 4.0 * beat_sec
             c_dur = bars_per_chord * 4.0 * beat_sec
+            sec_pad_g = float(sec_c.get("pad_gain", 1.0))
 
-            if pad_synth == "supersaw":
-                n_c = max(2, int(c_dur * sr))
+            if pad_synth == "supersaw" and sec_pad_g > 0.0:
+                span_s = c_dur + (1.2 if not is_loop else 0.0)
+                n_c = max(2, int(span_s * sr))
                 c_l = np.zeros(n_c, dtype=np.float64)
                 c_r = np.zeros(n_c, dtype=np.float64)
                 for m in chord_notes:
                     f = dsp.midi_hz(m)
                     c_l += dsp.synth_supersaw(f, n_c, sr, rng)
                     c_r += dsp.synth_supersaw(f, n_c, sr, rng)
-                env = np.clip(np.arange(n_c) / (0.04 * sr), 0.0, 1.0) * np.clip(
-                    (n_c - np.arange(n_c)) / (0.04 * sr), 0.0, 1.0
+                atk = 0.7 if not is_loop else 0.04
+                rel = 1.2 if not is_loop else 0.04
+                env = np.clip(np.arange(n_c) / (atk * sr), 0.0, 1.0) * np.clip(
+                    (n_c - np.arange(n_c)) / (rel * sr), 0.0, 1.0
                 )
                 norm = 1.0 / max(1, len(chord_notes))
-                dsp.place_stereo(pad, np.stack([c_l * env, c_r * env]) * norm, c_start, sr, gain=pad_gain)
-            elif pad_synth == "drawbar_organ":
+                dsp.place_stereo(pad, np.stack([c_l * env, c_r * env]) * norm, c_start, sr, gain=pad_gain * sec_pad_g)
+            elif pad_synth == "drawbar_organ" and sec_pad_g > 0.0:
                 for b_idx in range(bars_per_chord):
                     b_start = c_start + b_idx * 4.0 * beat_sec
                     for m in chord_notes:
@@ -195,51 +277,65 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                             drawbars=(0.7, 0.0, 0.8, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0),
                             chorus_rate=2.2,
                         )
-                        dsp.place_stereo(pad, org, b_start, sr, gain=pad_gain * 0.42)
+                        dsp.place_stereo(pad, org, b_start, sr, gain=pad_gain * sec_pad_g * 0.42)
                     if pad_skank:
                         for bt in range(4):
                             sk_t = b_start + (bt + 0.5) * beat_sec
                             for m in chord_notes:
                                 sk = dsp.synth_drawbar_organ(dsp.midi_hz(m), 0.24 * beat_sec, sr)
-                                dsp.place_stereo(pad, sk, sk_t, sr, gain=pad_gain * 0.82)
+                                dsp.place_stereo(pad, sk, sk_t, sr, gain=pad_gain * sec_pad_g * 0.82)
 
             for b_idx in range(bars_per_chord):
+                cur_bar = bar0 + b_idx
+                sec_b = _section_for_bar(cur_bar, sections, sec_defaults)
                 b_start = c_start + b_idx * 4.0 * beat_sec
-                for off_b, semi, dur_b, rel_g in bass_steps:
-                    f = dsp.midi_hz(bass_root + int(semi))
-                    dur_s = float(dur_b) * beat_sec
-                    if bass_synth == "karplus_strong":
-                        sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.993, brightness=0.38)
-                    elif bass_synth == "pluck":
-                        sig = dsp.synth_pluck(f, dur_s, sr, duty=0.38, decay=8.5)
-                    else:
-                        sig = dsp.synth_sub_bass(f, dur_s, sr, warmth=float(bass_cfg.get("warmth", 0.38)))
-                    dsp.place_stereo(bass, sig, b_start + float(off_b) * beat_sec, sr, gain=bass_gain * float(rel_g))
+                cur_bass = sec_b.get("bass", bass_synth)
+                cur_bass_g = float(sec_b.get("bass_gain", 1.0))
 
-            if arp_enabled:
-                seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [
-                    chord_notes[-1] + 12
-                ]
-                n_steps = int(round((bars_per_chord * 4.0) / arp_step_beats))
-                for k in range(n_steps):
-                    at = c_start + k * arp_step_beats * beat_sec
-                    f = dsp.midi_hz(seq[k % len(seq)] + 12)
-                    dur_s = arp_step_beats * beat_sec * 0.85
-                    if arp_synth == "karplus_strong":
-                        sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.994, brightness=0.55)
+                if cur_bass and cur_bass != "none" and cur_bass_g > 0.0:
+                    if cur_bass == "sub_pad":
+                        sig = dsp.synth_sub_bass(dsp.midi_hz(bass_root), 3.95 * beat_sec, sr, warmth=0.05, release_s=0.3)
+                        dsp.place_stereo(bass, sig, b_start, sr, gain=bass_gain * cur_bass_g * 1.35)
                     else:
-                        sig = dsp.synth_pluck(f, dur_s, sr, decay=float(arp_cfg.get("decay", 14.0)))
-                    dsp.place_stereo(
-                        arp,
-                        sig,
-                        at,
-                        sr,
-                        gain=arp_gain * (1.1 if k % 4 == 0 else 0.78),
-                        pan=0.34 * np.sin(k * 0.55),
-                    )
+                        for off_b, semi, dur_b, rel_g in bass_steps:
+                            f = dsp.midi_hz(bass_root + int(semi))
+                            dur_s = float(dur_b) * beat_sec
+                            if cur_bass == "karplus_strong":
+                                sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.993, brightness=0.38)
+                            elif cur_bass == "pluck":
+                                sig = dsp.synth_pluck(f, dur_s, sr, duty=0.38, decay=8.5)
+                            else:
+                                sig = dsp.synth_sub_bass(f, dur_s, sr, warmth=float(bass_cfg.get("warmth", 0.38)))
+                            dsp.place_stereo(
+                                bass, sig, b_start + float(off_b) * beat_sec, sr, gain=bass_gain * cur_bass_g * float(rel_g)
+                            )
+
+                cur_arp_g = float(sec_b.get("arp_gain", 1.0 if arp_enabled else 0.0))
+                if cur_arp_g > 0.0:
+                    seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [
+                        chord_notes[-1] + 12
+                    ]
+                    n_steps = int(round(4.0 / arp_step_beats))
+                    for k in range(n_steps):
+                        at = b_start + k * arp_step_beats * beat_sec
+                        f = dsp.midi_hz(seq[k % len(seq)] + 12)
+                        dur_s = arp_step_beats * beat_sec * 0.85
+                        if arp_synth == "karplus_strong":
+                            sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.994, brightness=0.55)
+                        else:
+                            sig = dsp.synth_pluck(f, dur_s, sr, decay=float(arp_cfg.get("decay", 14.0)))
+                        dsp.place_stereo(
+                            arp,
+                            sig,
+                            at,
+                            sr,
+                            gain=arp_gain * cur_arp_g * (1.1 if k % 4 == 0 else 0.78),
+                            pan=0.34 * np.sin(k * 0.55),
+                        )
 
         # Lead
         for idx, (bar_i, bt_in_bar, midi_note, dur_b) in enumerate(lead_notes):
+            sec_l = _section_for_bar(int(bar_i), sections, sec_defaults)
             lt_rel = (float(bar_i) * 4.0 + float(bt_in_bar)) * beat_sec
             lt_abs = rep_off + lt_rel
             f = dsp.midi_hz(float(midi_note))
@@ -257,17 +353,24 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
             elif lead_synth == "pluck":
                 sig = dsp.synth_pluck(f, dur_s * 0.9, sr, duty=0.35, decay=9.0)
             else:
-                sig = dsp.synth_fm_lead(f, dur_s * 0.9, sr, bright=lead_bright)
+                bright = lead_bright * float(sec_l.get("lead_bright", 1.0))
+                sig = dsp.synth_fm_lead(f, dur_s * 0.9, sr, bright=bright)
             dsp.place_stereo(lead, sig, lt_abs, sr, gain=lead_gain, pan=0.14 * np.sin(idx * 0.7))
-            if rep == 1:
+            if rep == reps - 1:
                 lead_events.append({"t": round(lt_rel, 4), "note": int(midi_note), "dur": round(dur_s, 4)})
 
-    # Optional STFT filter sweep on pad
+    # Optional STFT filter sweep on pad (and optional arp filter sweep)
     cut_points = dsp_cfg.get("pad_cutoff_points")
     if cut_points and np.any(pad):
-        pts = [(float(p[0]) * 2.0 * loop_dur, float(p[1])) for p in cut_points]
+        pts = [(float(p[0]) * reps * loop_dur, float(p[1])) for p in cut_points]
         lpf = dsp.lowpass_fn(pts, order=2.0)
         pad = np.stack([dsp.stft_filter(pad[ch], sr, lpf) for ch in range(2)])
+
+    arp_cut_points = dsp_cfg.get("arp_cutoff_points")
+    if arp_cut_points and np.any(arp):
+        pts_a = [(float(p[0]) * reps * loop_dur, float(p[1])) for p in arp_cut_points]
+        lpf_a = dsp.lowpass_fn(pts_a, order=1.5)
+        arp = np.stack([dsp.stft_filter(arp[ch], sr, lpf_a) for ch in range(2)])
 
     times = np.arange(n_total) / sr
     duck = dsp.sidechain_duck(
@@ -288,14 +391,22 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         length_s=float(dsp_cfg.get("reverb_length_s", 2.0)),
         rt60=float(dsp_cfg.get("reverb_rt60", 1.8)),
     )
-    send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08
+    send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08 + fx * 0.4
     verb = np.stack([dsp.fft_convolve(send[ch], ir[ch]) for ch in range(2)]) * float(dsp_cfg.get("reverb_mix", 0.45))
 
-    mix_2x = drums + verb + (pad + arp + bass) * duck + lead
-    loop_raw = mix_2x[:, n_loop : n_loop * 2]
+    mix_all = drums + fx + verb + (pad + arp + bass) * duck + lead
+    out_raw = mix_all[:, n_loop : n_loop * 2] if is_loop else mix_all
+
+    if not is_loop and fx_cfg.get("fade_out_bar") is not None:
+        fade_t0 = float(fx_cfg["fade_out_bar"]) * 4.0 * beat_sec
+        fade_rate = float(fx_cfg.get("fade_out_rate", 0.45))
+        t_out = np.arange(out_raw.shape[1]) / sr
+        fade_env = np.where(t_out >= fade_t0, np.exp(-(t_out - fade_t0) * fade_rate), 1.0)
+        fade_env *= np.clip((loop_dur - t_out) / 0.25, 0.0, 1.0)
+        out_raw = out_raw * fade_env
 
     shaped = dsp.mid_side_shape(
-        loop_raw,
+        out_raw,
         sr,
         mono_below_hz=float(dsp_cfg.get("mid_side_mono_hz", 130.0)),
         side_width=float(dsp_cfg.get("mid_side_width", 1.25)),
@@ -310,6 +421,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         "title": meta.get("title", "untitled"),
         "bpm": bpm,
         "bars": bars,
+        "loop": is_loop,
         "loop_duration": round(loop_dur, 4),
         "kicks": kick_times_loop,
         "lead": lead_events,

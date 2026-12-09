@@ -148,6 +148,21 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertEqual(tl["bars"], 1)
         self.assertEqual(len(tl["kicks"]), 4)
 
+        multi_act = {
+            "meta": {"title": "Multi", "bpm": 120, "bars": 2, "seed": 2, "loop": False},
+            "instruments": {"drums": {"style": "none"}, "bass": {"synth": "sub_bass"}, "pad": {"synth": "supersaw"}},
+            "sections": [
+                {"start_bar": 0, "end_bar": 1, "drums": "none", "arp_gain": 0.0},
+                {"start_bar": 1, "end_bar": 2, "drums": "half_kick", "arp_gain": 0.5},
+            ],
+            "fx": {"impacts": [1], "risers": [0], "fade_out_bar": 1},
+            "patterns": {"chords": [[[50, 53, 57, 62], 38]], "lead": [[1, 0.0, 69, 1.0]]},
+        }
+        stereo_ma, tl_ma = track_spec.render_track_spec(multi_act, sr=22050)
+        self.assertFalse(tl_ma["loop"])
+        self.assertEqual(len(tl_ma["kicks"]), 2)
+        self.assertEqual(stereo_ma.shape[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

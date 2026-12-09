@@ -128,6 +128,30 @@ def synth_rimshot(sr: int, rng: np.random.Generator) -> np.ndarray:
     return np.tanh(1.6 * (wood + click)) * 0.85
 
 
+def synth_impact(sr: int, rng: np.random.Generator, dur: float = 2.5) -> np.ndarray:
+    """Synthesize a cinematic sub-boom + noise impact."""
+    t = np.arange(int(dur * sr)) / sr
+    freq = 36.0 + 74.0 * np.exp(-t * 8.0)
+    sub = np.sin(2.0 * np.pi * np.cumsum(freq) / sr) * np.exp(-t * 1.9)
+    noise = rng.standard_normal(len(t)) * np.exp(-t * 3.5) * 0.35
+    return np.tanh(1.3 * (sub + noise))
+
+
+def synth_riser(dur: float, sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize a stereo bandpass noise + pitch-sweep riser over `dur` seconds."""
+    n = max(2, int(dur * sr))
+    tt = np.arange(n) / sr
+    nz = rng.standard_normal(n)
+
+    def _bp(ft: np.ndarray, freqs: np.ndarray) -> np.ndarray:
+        c = (300.0 * (8000.0 / 300.0) ** np.clip(ft[:, 0] / max(0.1, dur), 0.0, 1.0))[:, None]
+        return np.exp(-0.5 * (np.log2(np.maximum(freqs, 1.0) / c) / 0.5) ** 2)
+
+    r = stft_filter(nz, sr, _bp) * ((tt / max(0.1, dur)) ** 2.2)
+    r += np.sin(2.0 * np.pi * np.cumsum(200.0 * (6.0 ** (tt / max(0.1, dur)))) / sr) * 0.15 * ((tt / max(0.1, dur)) ** 3)
+    return np.stack([r, np.roll(r, 300)])
+
+
 def synth_karplus_strong(
     freq: float,
     dur: float,
