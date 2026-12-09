@@ -50,21 +50,27 @@ def list_installed_sound_packs() -> list[str]:
 
 
 def scan_installed_patches(
-    roots: tuple[Path, ...] = (
-        CREATOR_STUDIO_PATCH_ROOT,
-        CREATOR_STUDIO_BUNDLE_ROOT,
-        LEGACY_APP_PATCH_ROOT,
-        SYSTEM_PATCH_ROOT,
-        USER_PATCH_ROOT,
-    ),
+    roots: tuple[Path, ...] | None = None,
     include_garageband: bool = False,
     include_legacy: bool = False,
+    include_system_legacy: bool = False,
 ) -> dict[str, Any]:
-    """Scan local Logic Pro / Creator Studio `.patch` directories into a catalog dict.
+    """Scan local Logic Pro Creator Studio `.patch` directories into a catalog dict.
 
-    By default, excludes GarageBand-only folders/patches (`z01*` prefix or ` GB`
-    suffix) and `z_Legacy` folders so only native Studio & Essentials patches remain.
+    By default, scans only Creator Studio's `app_bundle` (`UniversalPatches` +
+    `Library.bundle`) and `user` patches, excluding old `/Library/Application Support/Logic`
+    legacy patches, `z_Legacy`, and GarageBand-only (`z01*` / `* GB`) entries.
     """
+    if roots is None:
+        base_roots: list[Path] = [
+            CREATOR_STUDIO_PATCH_ROOT,
+            CREATOR_STUDIO_BUNDLE_ROOT,
+            LEGACY_APP_PATCH_ROOT,
+            USER_PATCH_ROOT,
+        ]
+        if include_system_legacy:
+            base_roots.append(SYSTEM_PATCH_ROOT)
+        roots = tuple(base_roots)
     patches: list[dict[str, str]] = []
     seen: set[str] = set()
     for root in roots:
@@ -207,53 +213,53 @@ def suggest_logic_mapping(
         rows.append({
             "track": "drums_fx",
             "patch": _pick_verified(["Drums & Percussion -> Electronic Drums -> Big Bang"], cat),
-            "alt": _pick_verified(["Orchestral -> Percussion -> Orchestral Kit"], cat),
+            "alt": _pick_verified(["Drums & Percussion -> Percussion -> Blocks & Bells Performance"], cat),
         })
 
     if has_sub_pad:
         rows.append({
             "track": "bass_sub",
-            "patch": _pick_verified(["Synthesizer -> EDM Bass -> Subby Bass"], cat),
-            "alt": _pick_verified(["Synthesizer -> EDM Bass -> Hollow Pumper"], cat),
+            "patch": _pick_verified(["Synthesizer -> Bass -> Deep Sub Bass"], cat),
+            "alt": _pick_verified(["Synthesizer -> Bass -> Full Sub"], cat),
         })
 
     if bass_synth == "karplus_strong":
         rows.append({
             "track": "bass",
-            "patch": _pick_verified(["Bass -> Fingerstyle Bass"], cat),
-            "alt": _pick_verified(["Bass -> Picked Bass"], cat),
+            "patch": _pick_verified(["Bass -> Solid Soul Electric Bass"], cat),
+            "alt": _pick_verified(["Bass -> Punchy Bottom"], cat),
         })
     elif is_dub:
         rows.append({
             "track": "bass",
-            "patch": _pick_verified(["Synthesizer -> EDM Bass -> Subby Bass"], cat),
-            "alt": _pick_verified(["Bass -> Fingerstyle Bass"], cat),
+            "patch": _pick_verified(["Synthesizer -> Bass -> Deep Sub Bass"], cat),
+            "alt": _pick_verified(["Bass -> Solid Soul Electric Bass"], cat),
         })
     else:
         rows.append({
             "track": "bass",
             "patch": _pick_verified(["Synthesizer -> Bass -> Big Saw Bass"], cat),
-            "alt": _pick_verified(["Synthesizer -> EDM Bass -> Juicy Pump Bass"], cat),
+            "alt": _pick_verified(["Synthesizer -> Bass -> Deep Sub Bass"], cat),
         })
 
     if pad_synth == "drawbar_organ":
         rows.append({
             "track": "pad",
             "patch": _pick_verified(["Keyboard -> Organ -> Bebop Organ"], cat),
-            "alt": _pick_verified(["Vintage B3 Organ -> Bluesy"], cat),
+            "alt": _pick_verified(["Keyboard -> Organ -> Cheap Organ"], cat),
         })
     else:
         rows.append({
             "track": "pad",
-            "patch": _pick_verified(["Synthesizer -> Pad -> Massive Trance Pad"], cat),
-            "alt": _pick_verified(["Synthesizer -> Pad -> Classic Analog Pad"], cat),
+            "patch": _pick_verified(["Synthesizer -> Pad -> Analog Poly Ensemble"], cat),
+            "alt": _pick_verified(["Synthesizer -> Pad -> Analog Waves"], cat),
         })
 
     if arp_enabled:
         rows.append({
             "track": "arp",
-            "patch": _pick_verified(["Synthesizer -> Classics -> Micro Pulse"], cat),
-            "alt": _pick_verified(["Synthesizer -> EDM Chord -> Sunrise Chords"], cat),
+            "patch": _pick_verified(["Synthesizer -> Plucked -> Air Brakes Pluck"], cat),
+            "alt": _pick_verified(["Synthesizer -> Plucked -> Cloudy Plucked Synth"], cat),
         })
 
     if lead_synth == "karplus_strong":
@@ -265,8 +271,8 @@ def suggest_logic_mapping(
     else:
         rows.append({
             "track": "lead",
-            "patch": _pick_verified(["Synthesizer -> Lead -> Glassy FM Lead"], cat),
-            "alt": _pick_verified(["Synthesizer -> Lead -> Festival Lead"], cat),
+            "patch": _pick_verified(["Synthesizer -> Lead -> Anthemic Lead"], cat),
+            "alt": _pick_verified(["Synthesizer -> Lead -> Arcade Square Lead"], cat),
         })
     return rows
 
@@ -304,47 +310,47 @@ def _gm_to_logic_candidates(prog: int, is_classical: bool) -> tuple[list[str], l
     """Map a General MIDI program (0-127) to (primary_candidates, alt_candidates, note)."""
     note = "GM >= 96 (in Logic ggf. auf neue Software-Instrument-Spur ⌥⌘S ziehen)" if prog >= 96 else ""
     if 0 <= prog <= 3:
-        return ["Piano -> Steinway Grand Piano"], ["Synthesizer -> Classics -> FM Piano"], note
+        return ["Keyboard -> Acoustic Piano -> Steinway Grand Piano"], ["Keyboard -> Electric Piano -> Deluxe Classic"], note
     if 4 <= prog <= 7:
-        return ["Vintage Electric Piano -> Classic Suitcase", "Piano -> Steinway Grand Piano"], ["Keyboard -> Organ -> Bebop Organ"], note
+        return ["Keyboard -> Electric Piano -> Classic Suitcase Mk IV"], ["Keyboard -> Electric Piano -> Bright Suitcase"], note
     if prog in (9, 14):
-        return ["Orchestral -> Percussion -> Glockenspiel"], ["Mallet -> Toy Glockenspiel"], note
+        return ["Mallet -> Toy Glockenspiel"], ["Synthesizer -> Pad -> Chiming Glockenspiel"], note
     if prog == 11:
         return ["Mallet -> Vibraphone"], ["Mallet -> Lullaby Vibes"], note
     if 8 <= prog <= 15:
         return ["Mallet -> Marimba"], ["Mallet -> Vibraphone"], note
     if 16 <= prog <= 23:
-        return ["Keyboard -> Organ -> Bebop Organ", "Vintage B3 Organ -> Bluesy"], ["Orchestral -> Pipe Organ -> Cathedral Organ"], note
+        return ["Keyboard -> Organ -> Bebop Organ"], ["Keyboard -> Organ -> Cheap Organ"], note
     if 24 <= prog <= 27:
-        return ["Guitar -> Acoustic Guitar", "Guitar -> Classical Acoustic Guitar"], ["Guitar -> Classic Clean"], note
+        return ["Guitar -> Acoustic Guitar", "Guitar -> Classical Acoustic Guitar"], ["Guitar -> Processed -> Phasing Guitar Plucks"], note
     if 28 <= prog <= 31:
-        return ["Guitar -> Hard Rock"], ["Guitar -> Roots Rock", "Guitar -> Classic Clean"], note
+        return ["Guitar -> Hard Rock"], ["Guitar -> Acoustic Guitar"], note
     if 32 <= prog <= 37:
-        return ["Bass -> Fingerstyle Bass"], ["Bass -> Picked Bass"], note
+        return ["Bass -> Solid Soul Electric Bass"], ["Bass -> Punchy Bottom"], note
     if 38 <= prog <= 39:
-        return ["Synthesizer -> Bass -> Big Saw Bass"], ["Synthesizer -> EDM Bass -> Subby Bass"], note
+        return ["Synthesizer -> Bass -> Big Saw Bass"], ["Synthesizer -> Bass -> Deep Sub Bass"], note
     if 40 <= prog <= 51:
-        return ["Orchestral -> Strings -> String Ensemble"], ["Synthesizer -> Strings -> Analog Strings"], note
+        return ["Strings -> Studio Strings -> Section Instruments -> Abbey Wood"], ["Keyboard -> Mellotron -> Mellotron Strings & Flute"], note
     if 52 <= prog <= 55:
-        return ["Orchestral -> Choir -> Chamber Choir"], ["Synthesizer -> Pad -> Breathy Vox"], note
+        return ["Keyboard -> Mellotron -> Mellotron Airy Choir"], ["Keyboard -> Mellotron -> Mellotron Boys Choir"], note
     if 56 <= prog <= 61:
-        return ["Orchestral -> Brass -> Trumpets", "Orchestral -> Brass -> French Horns"], ["Synthesizer -> Brass -> Bright Synth Brass"], note
+        return ["Brass & Woodwind -> Studio Horns -> Single Instruments -> Studio Trumpet 1"], ["Synthesizer -> Brass -> Bright Synth Brass"], note
     if 62 <= prog <= 63:
-        return ["Synthesizer -> Brass -> Bright Synth Brass"], ["Synthesizer -> Brass -> Emotive Pulse"], note
+        return ["Synthesizer -> Brass -> Bright Synth Brass"], ["Synthesizer -> Brass -> Anthem Synth Brass"], note
     if 64 <= prog <= 71:
-        return ["Orchestral -> Woodwinds -> Saxophone", "Orchestral -> Woodwinds -> Clarinet Solo"], ["Orchestral -> Woodwinds -> Flute Solo"], note
+        return ["Brass & Woodwind -> Studio Horns -> Single Instruments -> Studio Alto Sax 1"], ["Keyboard -> Mellotron -> Mellotron Flute"], note
     if 72 <= prog <= 79:
-        return ["Orchestral -> Woodwinds -> Flute Solo"], ["Orchestral -> Woodwinds -> Clarinet Solo"], note
+        return ["Keyboard -> Mellotron -> Mellotron Flute"], ["Brass & Woodwind -> Studio Horns -> Single Instruments -> Studio Alto Sax 1"], note
     if 80 <= prog <= 87:
-        return ["Synthesizer -> Lead -> Glassy FM Lead"], ["Synthesizer -> Lead -> Festival Lead"], note
+        return ["Synthesizer -> Lead -> Anthemic Lead"], ["Synthesizer -> Lead -> Arcade Square Lead"], note
     if 88 <= prog <= 95:
-        return ["Synthesizer -> Pad -> Massive Trance Pad"], ["Synthesizer -> Pad -> Classic Analog Pad"], note
+        return ["Synthesizer -> Pad -> Analog Poly Ensemble"], ["Synthesizer -> Pad -> Analog Waves"], note
     if prog == 107:
-        return ["Guitar -> Classical Acoustic Guitar", "Orchestral -> Harp -> Harp"], ["Mallet -> Marimba"], note
+        return ["Guitar -> Classical Acoustic Guitar"], ["Mallet -> Marimba"], note
     if prog == 114:
         return ["Mallet -> Marimba"], ["Synthesizer -> Pad -> Steel Dreams"], note
     return (
-        ["Synthesizer -> Lead -> Glassy FM Lead"] if not is_classical else ["Piano -> Steinway Grand Piano"],
+        ["Synthesizer -> Lead -> Anthemic Lead"] if not is_classical else ["Keyboard -> Acoustic Piano -> Steinway Grand Piano"],
         ["Mallet -> Marimba"],
         note,
     )
@@ -405,14 +411,14 @@ def suggest_midi_logic_mapping(
             ["Drums & Percussion -> Electronic Drums -> Arcade Frenzy"],
         ),
         "drums_perc": (
-            ["Orchestral -> Percussion -> Orchestral Kit"],
+            ["Drums & Percussion -> Percussion -> Blocks & Bells Performance"],
             ["Drums & Percussion -> Electronic Drums -> Steel Plates"],
         ),
         "drums_fx": (
-            ["Orchestral -> Percussion -> Orchestral Kit"]
+            ["Drums & Percussion -> Percussion -> Blocks & Bells Performance"]
             if is_classical
             else ["Drums & Percussion -> Electronic Drums -> Big Bang"],
-            ["Orchestral -> Percussion -> Orchestral Kit"],
+            ["Drums & Percussion -> Percussion -> Blocks & Bells Performance"],
         ),
     }
 

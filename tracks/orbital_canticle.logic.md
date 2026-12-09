@@ -8,9 +8,9 @@
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> Arcade Frenzy` | `Drums & Percussion -> Electronic Drums -> 808 Flex` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Analog Architecture` | `Drums & Percussion -> Acoustic Drums -> Four on the Floor` |
 | `drums_hats` | `Drums & Percussion -> Electronic Drums -> 808 Flex` | `Drums & Percussion -> Electronic Drums -> Arcade Frenzy` |
-| `drums_fx` | `Drums & Percussion -> Electronic Drums -> Big Bang` | `Orchestral -> Percussion -> Orchestral Kit` |
-| `bass_sub` | `Synthesizer -> EDM Bass -> Subby Bass` | `Synthesizer -> EDM Bass -> Hollow Pumper` |
-| `bass` | `Synthesizer -> Bass -> Big Saw Bass` | `Synthesizer -> EDM Bass -> Juicy Pump Bass` |
-| `pad` | `Synthesizer -> Pad -> Massive Trance Pad` | `Synthesizer -> Pad -> Classic Analog Pad` |
-| `arp` | `Synthesizer -> Classics -> Micro Pulse` | `Synthesizer -> EDM Chord -> Sunrise Chords` |
-| `lead` | `Synthesizer -> Lead -> Glassy FM Lead` | `Synthesizer -> Lead -> Festival Lead` |
+| `drums_fx` | `Drums & Percussion -> Electronic Drums -> Big Bang` | `Drums & Percussion -> Percussion -> Blocks & Bells Performance` |
+| `bass_sub` | `Synthesizer -> Bass -> Deep Sub Bass` | `Synthesizer -> Bass -> Full Sub` |
+| `bass` | `Synthesizer -> Bass -> Big Saw Bass` | `Synthesizer -> Bass -> Deep Sub Bass` |
+| `pad` | `Synthesizer -> Pad -> Analog Poly Ensemble` | `Synthesizer -> Pad -> Analog Waves` |
+| `arp` | `Synthesizer -> Plucked -> Air Brakes Pluck` | `Synthesizer -> Plucked -> Cloudy Plucked Synth` |
+| `lead` | `Synthesizer -> Lead -> Anthemic Lead` | `Synthesizer -> Lead -> Arcade Square Lead` |

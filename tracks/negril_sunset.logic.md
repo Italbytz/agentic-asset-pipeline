@@ -8,6 +8,6 @@
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> 808 Flex` | `Drums & Percussion -> Acoustic Drums -> Slow Jam` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Steel Plates` | `Drums & Percussion -> Acoustic Drums -> Roots` |
 | `drums_hats` | `Drums & Percussion -> Electronic Drums -> 808 Flex` | `Drums & Percussion -> Acoustic Drums -> Slow Jam` |
-| `bass` | `Synthesizer -> EDM Bass -> Subby Bass` | `Bass -> Fingerstyle Bass` |
-| `pad` | `Keyboard -> Organ -> Bebop Organ` | `Vintage B3 Organ -> Bluesy` |
+| `bass` | `Synthesizer -> Bass -> Deep Sub Bass` | `Bass -> Solid Soul Electric Bass` |
+| `pad` | `Keyboard -> Organ -> Bebop Organ` | `Keyboard -> Organ -> Cheap Organ` |
 | `lead` | `Mallet -> Marimba` | `Synthesizer -> Pad -> Steel Dreams` |

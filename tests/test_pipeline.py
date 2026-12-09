@@ -176,8 +176,9 @@ class TestGodotAssetPipeline(unittest.TestCase):
         cat = logic_patches.load_patch_catalog()
         self.assertGreaterEqual(cat["patch_count"], 1000)
         self.assertFalse(any(p["name"].endswith(" GB") for p in cat["patches"]))
-        hits = logic_patches.search_patches("Massive Trance", catalog=cat)
-        self.assertTrue(any("Massive Trance Pad" in h["library_path"] for h in hits))
+        self.assertTrue(all(p["source"] != "system" for p in cat["patches"]))
+        hits = logic_patches.search_patches("Analog Poly Ensemble", catalog=cat)
+        self.assertTrue(any("Analog Poly Ensemble" in h["library_path"] for h in hits))
         tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
         rows = logic_patches.suggest_logic_mapping(tracks_dir / "orbital_canticle.track.json", catalog=cat)
         by_path = {p["library_path"] for p in cat["patches"]}
