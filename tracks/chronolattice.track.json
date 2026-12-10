@@ -7,6 +7,18 @@
     "seed": 2704,
     "loop": false
   },
+  "harmony": {
+    "root": "C",
+    "scale": "natural_minor",
+    "policy": "guided",
+    "limits": {
+      "max_outside_scale_rate": 0.01,
+      "max_outside_chord_rate": 0.10,
+      "max_strong_beat_outside_chord_rate": 0.0,
+      "max_leap_semitones": 8,
+      "max_outside_chord_run": 1
+    }
+  },
   "instruments": {
     "drums": {
       "style": "none"

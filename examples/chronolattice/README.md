@@ -26,6 +26,7 @@
 - Sidechain ducking, convolution reverb and Mid/Side shaping
 - Deterministic swing shared by NumPy audio and MIDI export
 - Section and FX synchronization markers in `*_timeline.json`
+- Explicit C-natural-minor harmony policy with chord-tone, strong-beat and leap guardrails
 - Standard MIDI, Logic-specific drum-kit MIDI and verified Logic patch mapping
 - DC-blocked mastering with no seam discontinuity for loop-capable renders
 
@@ -45,6 +46,9 @@ python3 -m agentic_asset_pipeline.track_spec \
   ../../tracks/chronolattice.track.json \
   --out-dir /tmp/chronolattice \
   --ogg --mp3 --midi --logic-midi
+
+python3 -m agentic_asset_pipeline.harmony \
+  ../../tracks/chronolattice.track.json --strict
 ```
 
 The checked master measures approximately:
