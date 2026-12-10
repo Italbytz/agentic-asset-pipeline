@@ -8,10 +8,10 @@
   },
   "instruments": {
     "drums": { "style": "four_on_the_floor" },
-    "bass": { "synth": "sub_bass", "warmth": 0.30, "gain": 0.70 },
-    "pad": { "synth": "supersaw", "gain": 0.40 },
+    "bass": { "synth": "sub_bass", "warmth": 0.30, "gain": 0.70, "drive": 1.45, "waveshape_mode": "asym_tube" },
+    "pad": { "synth": "supersaw", "gain": 0.40, "chorus_mix": 0.45, "chorus_voices": 4, "cutoff_hz": 2600.0, "lfo_to_cutoff": 600.0, "lfo_rate_beats": 4.0 },
     "arp": { "enabled": true, "synth": "pluck", "decay": 13.0, "gain": 0.25 },
-    "lead": { "synth": "fm_lead", "bright": 1.25, "gain": 0.42 }
+    "lead": { "synth": "fm_lead", "bright": 1.25, "gain": 0.42, "cutoff_hz": 4400.0, "q": 1.4, "filter_env_hz": 2400.0 }
   },
   "patterns": {
     "chords": [
@@ -48,6 +48,8 @@
     "sidechain_release": 9.0,
     "delay_beats": 0.75,
     "delay_fb": 0.38,
+    "delay_damp_hz": 2600.0,
+    "delay_hp_hz": 180.0,
     "reverb_rt60": 2.3,
     "reverb_mix": 0.50,
     "mid_side_mono_hz": 130.0,

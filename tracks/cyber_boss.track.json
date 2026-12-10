@@ -8,10 +8,10 @@
   },
   "instruments": {
     "drums": { "style": "boss_rush" },
-    "bass": { "synth": "pluck", "gain": 0.62 },
-    "pad": { "synth": "supersaw", "gain": 0.28 },
+    "bass": { "synth": "pluck", "gain": 0.62, "drive": 1.75, "waveshape_mode": "soft_tanh" },
+    "pad": { "synth": "polyblep_pulse", "gain": 0.28, "chorus_mix": 0.30, "chorus_voices": 4, "cutoff_hz": 2400.0, "lfo_to_cutoff": 700.0, "lfo_rate_beats": 2.0 },
     "arp": { "enabled": true, "synth": "pluck", "decay": 18.0, "gain": 0.28 },
-    "lead": { "synth": "fm_lead", "bright": 1.45, "gain": 0.44 }
+    "lead": { "synth": "fm_voice", "ratio": 2.0, "mod_index": 2.2, "mod_env_amount": 3.5, "feedback": 0.42, "cutoff_hz": 5500.0, "q": 1.5, "gain": 0.44 }
   },
   "patterns": {
     "chords": [
@@ -50,6 +50,8 @@
     "sidechain_release": 11.0,
     "delay_beats": 0.5,
     "delay_fb": 0.28,
+    "delay_damp_hz": 3200.0,
+    "delay_hp_hz": 220.0,
     "reverb_rt60": 1.1,
     "reverb_mix": 0.30,
     "mid_side_mono_hz": 140.0,
