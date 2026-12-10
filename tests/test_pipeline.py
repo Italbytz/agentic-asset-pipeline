@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 import wave
@@ -19,7 +20,7 @@ from agentic_asset_pipeline import (
     save_dsp_ogg,
     write_ppm,
 )
-from agentic_asset_pipeline import generate_arcade_loop, logic_patches, midi_master, qa, stem_master, track_spec
+from agentic_asset_pipeline import generate_arcade_loop, harmony, logic_patches, midi_master, qa, stem_master, track_spec
 from agentic_asset_pipeline.audio import _vlq
 
 
@@ -277,6 +278,45 @@ class TestGodotAssetPipeline(unittest.TestCase):
             track_spec.TrackSpecError, r"patterns\.lead\[0\]\[2\]"
         ):
             track_spec.validate_track_spec(invalid_note)
+
+    def test_harmony_metrics_and_strict_policy(self) -> None:
+        spec = {
+            "meta": {"bpm": 120, "bars": 1},
+            "harmony": {
+                "root": "C",
+                "scale": "major",
+                "policy": "guided",
+                "limits": {"max_outside_chord_rate": 0.4},
+            },
+            "patterns": {
+                "chords": [[[60, 64, 67], 36]],
+                "lead": [[0, 0.0, 60, 1.0], [0, 1.0, 62, 0.25], [0, 2.0, 66, 0.25]],
+            },
+        }
+        report = harmony.analyze_harmony(spec)
+        self.assertEqual(report["metrics"]["outside_scale_rate"], 0.3333)
+        self.assertEqual(report["metrics"]["outside_chord_rate"], 0.6667)
+        self.assertEqual(report["metrics"]["strong_beat_outside_chord_rate"], 0.3333)
+        self.assertGreaterEqual(len(report["diagnostics"]), 2)
+        spec["harmony"]["policy"] = "strict"
+        with self.assertRaises(harmony.HarmonyPolicyError):
+            harmony.enforce_harmony_policy(spec)
+        with self.assertRaises(track_spec.TrackSpecError):
+            track_spec.validate_track_spec(spec)
+        spec["harmony"]["policy"] = "off"
+        self.assertEqual(harmony.enforce_harmony_policy(spec)["policy"], "off")
+
+    def test_chronolattice_harmony_guardrails(self) -> None:
+        tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
+        spec = json.loads(
+            (tracks_dir / "chronolattice.track.json").read_text(encoding="utf-8")
+        )
+        report = harmony.analyze_harmony(spec)
+        self.assertTrue(report["enabled"])
+        self.assertTrue(report["passed"], report["diagnostics"])
+        self.assertLessEqual(report["metrics"]["outside_scale_rate"], 0.01)
+        self.assertLessEqual(report["metrics"]["outside_chord_rate"], 0.10)
+        self.assertEqual(report["metrics"]["strong_beat_outside_chord_rate"], 0.0)
 
     def test_dependency_diagnostics_are_actionable(self) -> None:
         with patch("agentic_asset_pipeline.dependencies.shutil.which", return_value=None):

@@ -154,6 +154,13 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
         if isinstance(note, bool) or not isinstance(note, int) or not 0 <= note <= 127:
             raise TrackSpecError(f"patterns.lead[{index}][2] must be a MIDI note from 0 to 127")
         _expect_number(duration, f"patterns.lead[{index}][3]", minimum=0.01)
+    if "harmony" in spec:
+        from .harmony import HarmonyPolicyError, enforce_harmony_policy
+
+        try:
+            enforce_harmony_policy(spec)
+        except (HarmonyPolicyError, ValueError) as exc:
+            raise TrackSpecError(str(exc)) from exc
     return spec
 
 

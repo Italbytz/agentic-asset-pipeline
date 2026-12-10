@@ -64,6 +64,29 @@ Key environment variables:
     ```bash
     render-track tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
     ```
+- **`harmony.py`** (CLI: `harmony-check` – Music-Theory QA Guardrails):
+  - Analyzes a track's lead against an explicit root, scale/mode, and the active chord sequence.
+  - Reports outside-scale and outside-chord rates, strong-beat violations, melodic leaps, and consecutive non-chord tones as structured JSON or human-readable output.
+  - A `guided` policy reports findings without changing rendering; `strict` policies fail track validation. Use `--strict` in CI or agent workflows.
+  - Example declaration:
+    ```json
+    "harmony": {
+      "root": "C",
+      "scale": "natural_minor",
+      "policy": "guided",
+      "limits": {
+        "max_outside_scale_rate": 0.0,
+        "max_outside_chord_rate": 0.10,
+        "max_strong_beat_outside_chord_rate": 0.0,
+        "max_leap_semitones": 7
+      }
+    }
+    ```
+  - CLI:
+    ```bash
+    harmony-check tracks/chronolattice.track.json
+    harmony-check tracks/chronolattice.track.json --strict --json
+    ```
 - **`logic_patches.py` & `data/logic_patches.json`** (CLI: `logic-patches` – Verified Logic Pro Patch Catalog):
   - Stores and searches installed Logic Pro `.patch` names so compositions targeting Logic Pro get exact, verified Library paths.
   - Example:
