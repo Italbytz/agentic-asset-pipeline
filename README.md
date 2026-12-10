@@ -60,14 +60,34 @@ Key environment variables:
     ```
 - **`track_spec.py`** (CLI: `render-track` – Declarative `*.track.json` format):
   - Renders reproducible JSON compositions (`tracks/*.track.json`) in pure NumPy DSP (`supersaw`, `polyblep_pulse`, `sub_bass`, `drawbar_organ`, `karplus_strong`, `fm_voice`, `fm_lead`, `pluck`, `svf_filter`, `waveshape`, `stereo_chorus`, sidechain, convolution reverb, mid/side, 2× loop slicing) including `timeline.json`.
+  - Supports **explicit per-bar chord segmentation** (`[notes, root, startBar, endBar, gain?]`), **bar-specific bass/arp patterns** (`[bar, beat, semi, dur, gain]`), a dedicated **`patterns.rhythm`** voice slot, **per-section synth overrides for pad/arp/lead** (mirroring the existing drums/bass overrides, with matching GM program changes in the MIDI export) and **time-indexed DSP automation curves** (`dsp.<param>_curve` points interpolated per frame).
   - Example:
     ```bash
     render-track tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
+    render-track tracks/vein_map.track.json --out-dir /tmp/out --ogg --midi --logic-midi --dump-resolved
+    ```
+- **`sequences.py`** (CLI: `sequence-gen` – Deterministic exact-algorithm generators):
+  - Lets a composition declare *algorithms* instead of hand-placed notes. Seven generators, one per algorithmic lever (A geometric duality/topological sweep, B order statistics of pairwise deviations, C exhaustive L0 best-subset incumbent trace, D combinatorial Gray codes – SJT/Gosper/bit-reflection, E exact subset-sum null distribution by DP, F incremental sliding-window estimators, G Van der Corput radical inverse/bit reversal), fill the `lead`, `bass`, `arp`, `chords`, `rhythm` and `dsp.*_curve` slots.
+  - **No RNG is ever consulted**: expansion is a pure function of the declaration, so the same spec yields bit-identical events on every machine and every run. Exact computations are bounded by guardrails (e.g. subset-sum support ≤ 20 000, best-subset p ≤ 14, SJT degree ≤ 6) and **raise** rather than silently degrading to Monte-Carlo approximations.
+  - `expand_spec()` materialises every declaration into explicit tuples before validation (idempotent), records one provenance row per expansion under `spec["generations"]`, and offers `project_to_chord()` (`follow_chord: true`) to snap generated lead notes onto the nearest pitch class of the active chord.
+  - Example declaration:
+    ```json
+    "lead": [
+      [12, 0.0, 67, 1.5],
+      {"gen": "arrangement_sweep", "bars": [8, 40], "pitches": [48, 51, 55, 58, 62, 65, 67],
+       "degree": 7, "dur": 0.5, "gain": 0.92, "grid": 0.25, "follow_chord": true}
+    ]
+    ```
+  - CLI:
+    ```bash
+    sequence-gen --list
+    sequence-gen tracks/vein_map.track.json --dump-resolved
     ```
 - **`harmony.py`** (CLI: `harmony-check` – Music-Theory QA Guardrails):
   - Analyzes a track's lead against an explicit root, scale/mode, and the active chord sequence.
   - Reports outside-scale and outside-chord rates, strong-beat violations, melodic leaps, and consecutive non-chord tones as structured JSON or human-readable output.
   - A `guided` policy reports findings without changing rendering; `strict` policies fail track validation. Use `--strict` in CI or agent workflows.
+  - Expands `sequences.py` generator declarations first and honours explicit per-bar chord segments, so an algorithm-written melody is judged against exactly the events the renderer hears.
   - Example declaration:
     ```json
     "harmony": {
@@ -89,6 +109,7 @@ Key environment variables:
     ```
 - **`logic_patches.py` & `data/logic_patches.json`** (CLI: `logic-patches` – Verified Logic Pro Patch Catalog):
   - Stores and searches installed Logic Pro `.patch` names so compositions targeting Logic Pro get exact, verified Library paths.
+  - Maps every MIDI track to a verified patch **per synth family**, so a composition whose sections override the pad/arp/lead/bass synth gets one row per family and can follow the GM program changes the MIDI export emits.
   - Example:
     ```bash
     logic-patches --search "Trance"
@@ -112,6 +133,8 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across all five workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
 
-## Full-Stack Composition Showcase
+## Full-Stack Composition Showcases
 
 [`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
+
+[`examples/vein_map/`](examples/vein_map/README.md) is the *generator-first* showcase: a 240-second, 96-bar composition in which **every** note, chord, drum hit and studio automation move is decided by one of the seven exact algorithmic levers (geometric duality, order statistics, L0 best-subset, Gray codes, subset-sum DP, sliding-window estimators, Van der Corput/bit reversal). 28 generator declarations expand into 2 420 concrete events with zero RNG use, pass the strict harmony guardrails by construction (`outside_scale_rate = outside_chord_rate = 0.0`), and render through all pillars — including a FluidSynth re-render of the exported MIDI that proves the spec → MIDI → audio round trip.
