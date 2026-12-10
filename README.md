@@ -72,11 +72,12 @@ Key environment variables:
     ```
 - **`blender.py`** (Shared Headless Blender `bpy` Helpers):
   - Shared building blocks for procedural 3D assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` compatible with Blender 3.x/4.x, `export_glb`).
-- **`qa.py`** (CLI: `godot-shot-qa` – Shared `--shot` Screenshot QA):
-  - Captures GPU screenshots of individual Godot scenes (`--scene res://main.tscn`) or entire demo galleries (`--gallery` for `entries/*/main.tscn`) without modifying the target project.
-  - Example:
+- **`qa.py`** (CLI: `godot-shot-qa` – Shared `--shot` Screenshot & Video QA):
+  - Captures GPU screenshots (`.png`) or deterministic Movie-Maker videos with audio (`.mp4`, `.webm`, `.gif`, `.avi`) of individual Godot scenes (`--scene res://main.tscn`) or entire demo galleries (`--gallery` for `entries/*/main.tscn`) without modifying the target project.
+  - Examples:
     ```bash
     godot-shot-qa --project path/to/project --gallery --out /tmp/shots
+    godot-shot-qa --project path/to/project --scene res://main.tscn --out /tmp/demo.mp4 --duration 6.0 --fps 60
     ```
 
 ## SoundFont Setup (for `midi_master`)

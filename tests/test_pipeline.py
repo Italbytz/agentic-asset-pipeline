@@ -123,6 +123,11 @@ class TestGodotAssetPipeline(unittest.TestCase):
                 self.assertTrue((proj / ".godot_qa_tmp" / "capture_entry_shot.gd").is_file())
             self.assertFalse((proj / ".godot_qa_tmp").exists())
 
+            with self.assertRaises(ValueError):
+                qa.capture_scene_video(proj, "res://main.tscn", proj / "out.mkv")
+            self.assertIn("--duration=", qa.CAPTURE_ENTRY_SHOT_GD)
+            self.assertIn(".mp4", qa.VIDEO_EXTENSIONS)
+
     def test_track_spec_render_and_bundled_tracks(self) -> None:
         import json
 
