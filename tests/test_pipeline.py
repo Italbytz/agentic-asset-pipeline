@@ -965,6 +965,245 @@ class TestGodotAssetPipeline(unittest.TestCase):
         tail = int(0.3 * sr)
         self.assertLess(float(np.max(np.abs(damped[:, tail:]))), float(np.max(np.abs(fixed[:, tail:]))))
 
+    def test_analog_lead_is_stereo_detuned_and_blooms_per_note(self) -> None:
+        sr = 44100
+        dur = 0.5
+        rng = np.random.default_rng(3)
+        sig = dsp_mastering.synth_analog_lead(293.66, dur, sr, rng)
+        self.assertEqual(sig.shape, (2, int(round(dur * sr))))
+        self.assertTrue(np.all(np.isfinite(sig)))
+
+        # unison detuning decorrelates the channels: unlike the mono FM/pulse voices this
+        # one is genuinely wide
+        corr = float(np.corrcoef(sig[0], sig[1])[0, 1])
+        self.assertLess(corr, 0.95)
+        self.assertGreater(abs(float(np.max(sig[0] - sig[1]))), 1e-3)
+
+        # width = 0 collapses to a correlated (near-mono) pair
+        narrow = dsp_mastering.synth_analog_lead(293.66, dur, sr, np.random.default_rng(3), width=0.0)
+        self.assertGreater(float(np.corrcoef(narrow[0], narrow[1])[0, 1]), 0.999)
+
+        # a single voice with zero detune is exactly centred
+        mono = dsp_mastering.synth_analog_lead(293.66, dur, sr, np.random.default_rng(3), voices=1)
+        self.assertTrue(np.allclose(mono[0], mono[1]))
+
+        # the sub-oscillator adds low-band energy
+        def low_energy(x: np.ndarray) -> float:
+            mono_x = x.mean(axis=0)
+            win = np.hanning(len(mono_x))
+            mag = np.abs(np.fft.rfft(mono_x * win))
+            freqs = np.fft.rfftfreq(len(mono_x), 1.0 / sr)
+            return float(np.mean(mag[(freqs >= 100.0) & (freqs < 200.0)] ** 2))
+
+        with_sub = dsp_mastering.synth_analog_lead(293.66, dur, sr, np.random.default_rng(3), sub_level=0.4)
+        without_sub = dsp_mastering.synth_analog_lead(293.66, dur, sr, np.random.default_rng(3), sub_level=0.0)
+        self.assertGreater(low_energy(with_sub), low_energy(without_sub))
+
+        # the filter envelope is per note: two consecutive notes each bloom
+        n = int(round(dur * sr))
+        pair = np.zeros((2, 2 * n), dtype=np.float64)
+        for i in range(2):
+            note = dsp_mastering.synth_analog_lead(
+                dsp_mastering.midi_hz(62 + i * 3), dur, sr, np.random.default_rng(i)
+            )
+            pair[:, i * n : (i + 1) * n] = note
+        for i in range(2):
+            seg = pair[:, i * n : (i + 1) * n]
+            early = float(np.sqrt(np.mean(seg[:, : n // 8].mean(axis=0) ** 2)))
+            late = float(np.sqrt(np.mean(seg[:, -n // 8 :].mean(axis=0) ** 2)))
+            self.assertGreater(early, 0.0)
+            self.assertLessEqual(late, early * 1.35)
+
+        # degenerate inputs stay safe
+        self.assertEqual(dsp_mastering.synth_analog_lead(293.66, 0.0, sr, rng).shape, (2, 0))
+        self.assertEqual(dsp_mastering.synth_analog_lead(0.0, dur, sr, rng).shape, (2, n))
+
+    def test_parametric_eq_is_targeted_and_linear(self) -> None:
+        sr = 44100
+        n = sr
+        t = np.arange(n) / sr
+        x = np.sin(2 * np.pi * 300 * t) + 0.5 * np.sin(2 * np.pi * 1500 * t) + 0.2 * np.sin(2 * np.pi * 5000 * t)
+
+        def band(sig: np.ndarray, lo: float, hi: float) -> float:
+            win = np.hanning(len(sig))
+            mag = np.abs(np.fft.rfft(sig * win))
+            freqs = np.fft.rfftfreq(len(sig), 1.0 / sr)
+            return float(np.sqrt(np.mean(mag[(freqs >= lo) & (freqs < hi)] ** 2)))
+
+        self.assertTrue(np.array_equal(x, dsp_mastering.parametric_eq(x, sr, 1500.0, gain=1.0)))
+        boosted = dsp_mastering.parametric_eq(x, sr, 1500.0, gain=2.5, q=1.2)
+        self.assertGreater(band(boosted, 1400, 1600), band(x, 1400, 1600) * 1.5)
+        self.assertLess(abs(band(boosted, 250, 350) - band(x, 250, 350)) / band(x, 250, 350), 0.25)
+        self.assertLess(abs(band(boosted, 4900, 5100) - band(x, 4900, 5100)) / band(x, 4900, 5100), 0.6)
+
+        cut = dsp_mastering.parametric_eq(x, sr, 1500.0, gain=0.4, q=1.2)
+        self.assertLess(band(cut, 1400, 1600), band(x, 1400, 1600))
+
+        stereo = np.stack([x, x * 0.7])
+        shaped = dsp_mastering.parametric_eq(stereo, sr, 1500.0, gain=2.0, q=1.0)
+        self.assertEqual(shaped.shape, stereo.shape)
+        self.assertTrue(np.all(np.isfinite(shaped)))
+        self.assertEqual(dsp_mastering.parametric_eq(np.zeros(0), sr, 1000.0, gain=3.0).shape, (0,))
+
+    def test_instrument_dsp_presence_and_highpass_are_wired(self) -> None:
+        sr = 22050
+        rng = np.random.default_rng(1)
+        bus = dsp_mastering.synth_analog_lead(293.66, 1.0, sr, rng)
+
+        def band(sig: np.ndarray, lo: float, hi: float) -> float:
+            mono_x = sig.mean(axis=0)
+            win = np.hanning(len(mono_x))
+            mag = np.abs(np.fft.rfft(mono_x * win))
+            freqs = np.fft.rfftfreq(len(mono_x), 1.0 / sr)
+            return float(np.sqrt(np.mean(mag[(freqs >= lo) & (freqs < hi)] ** 2)))
+
+        plain = track_spec._apply_instrument_dsp(bus.copy(), {}, sr, 126.0, np.random.default_rng(2))
+        lifted = track_spec._apply_instrument_dsp(
+            bus.copy(), {"presence_hz": 1900.0, "presence_gain": 3.0, "presence_q": 1.1}, sr, 126.0, np.random.default_rng(2)
+        )
+        self.assertGreater(band(lifted, 1500, 2400), band(plain, 1500, 2400) * 1.2)
+        self.assertTrue(np.all(np.isfinite(lifted)))
+
+        # gain 1.0 must be a no-op even when presence_hz is present
+        unity = track_spec._apply_instrument_dsp(
+            bus.copy(), {"presence_hz": 1900.0, "presence_gain": 1.0}, sr, 126.0, np.random.default_rng(2)
+        )
+        self.assertTrue(np.allclose(unity, plain))
+
+        subbed = track_spec._apply_instrument_dsp(
+            bus.copy(), {"highpass_hz": 150.0}, sr, 126.0, np.random.default_rng(2)
+        )
+        self.assertLess(band(subbed, 40, 140), band(plain, 40, 140))
+        no_sub = track_spec._apply_instrument_dsp(
+            bus.copy(), {"highpass_hz": 0.0}, sr, 126.0, np.random.default_rng(2)
+        )
+        self.assertTrue(np.allclose(no_sub, plain))
+
+    def test_bus_filter_opt_out_skips_the_one_shot_bus_envelope(self) -> None:
+        sr = 11025
+        spec = {
+            "meta": {"title": "BusFilter", "bpm": 120, "bars": 2, "seed": 4, "loop": False},
+            "instruments": {
+                "drums": {"style": "none"},
+                "bass": {"synth": "none"},
+                "pad": {"synth": "none"},
+                "arp": {"enabled": False},
+                "lead": {
+                    "synth": "analog_lead",
+                    "cutoff_hz": 900.0,
+                    "filter_env_hz": 3000.0,
+                    "q": 1.2,
+                    "gain": 0.5,
+                },
+            },
+            "patterns": {"chords": [[[62, 65, 69], 38]], "lead": [[0, 0.0, 74, 1.0], [1, 0.0, 77, 1.0]]},
+        }
+        with_bus, _ = track_spec.render_track_spec(spec, sr=sr)
+        without = {**spec, "instruments": {**spec["instruments"], "lead": {**spec["instruments"]["lead"], "bus_filter": False}}}
+        opt_out, _ = track_spec.render_track_spec(without, sr=sr)
+        self.assertFalse(np.array_equal(with_bus, opt_out))
+        self.assertTrue(np.all(np.isfinite(opt_out)))
+
+        invalid = {**spec, "instruments": {**spec["instruments"], "lead": {**spec["instruments"]["lead"], "bus_filter": "off"}}}
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"instruments\.lead\.bus_filter"):
+            track_spec.validate_track_spec(invalid)
+
+    def test_analog_lead_registered_as_lead_and_maps_to_brass_patch(self) -> None:
+        self.assertIn("analog_lead", track_spec.LEAD_SYNTHS)
+        catalog = logic_patches.load_patch_catalog()
+        by_path = {p["library_path"] for p in catalog["patches"]}
+        rows = logic_patches.suggest_logic_mapping(
+            Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json",
+            catalog=catalog,
+        )
+        lead_rows = [r for r in rows if r["track"] == "lead"]
+        self.assertTrue(lead_rows)
+        for row in rows:
+            self.assertIn(row["patch"], by_path)
+        self.assertTrue(
+            any("The Final Lead" in row["patch"] or "Synth Brass" in row["patch"] for row in lead_rows),
+            lead_rows,
+        )
+
+    def test_analog_lead_midi_export_uses_bright_brass_program(self) -> None:
+        spec = {
+            "meta": {"title": "Brass", "bpm": 120, "bars": 2, "seed": 6, "loop": False},
+            "instruments": {
+                "drums": {"style": "none"},
+                "bass": {"synth": "none"},
+                "pad": {"synth": "none"},
+                "arp": {"enabled": False},
+                "lead": {"synth": "analog_lead", "gain": 0.5},
+            },
+            "patterns": {"chords": [[[62, 65, 69], 38]], "lead": [[0, 0.0, 74, 1.0]]},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "brass.track.json"
+            mid_p = Path(tmp) / "brass.mid"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            track_spec.export_track_midi(spec_p, mid_p)
+            raw = mid_p.read_bytes()
+            self.assertIn(b"lead", raw)
+            self.assertIn(b"\xC4\x3E", raw)  # channel 4 program 62 (Bright Brass)
+            _, events = midi_master.parse_midi(str(mid_p))
+            programs = [ev["data"][0] for ev in events if ev["kind"] == "midi" and (ev["status"] & 0xF0) == 0xC0 and (ev["status"] & 0x0F) == 4]
+            self.assertIn(62, programs)
+
+    def test_meta_swing_is_honoured_and_validated(self) -> None:
+        base = {
+            "meta": {"title": "Swing", "bpm": 120, "bars": 1, "seed": 7, "loop": False},
+            "instruments": {"drums": {"style": "breakbeat"}, "bass": {"synth": "none"}, "pad": {"synth": "none"}, "arp": {"enabled": False}, "lead": {"synth": "none"}},
+            "patterns": {"chords": [[[60], 36]], "lead": []},
+        }
+        straight, tl_straight = track_spec.render_track_spec(base, sr=8000)
+        swung = {**base, "meta": {**base["meta"], "swing": 0.2}}
+        _, tl_swung = track_spec.render_track_spec(swung, sr=8000)
+        self.assertNotEqual(tl_straight["kicks"], tl_swung["kicks"])
+        first_hat_straight = track_spec._drum_events_for_bar(0, "breakbeat", {"drums": "breakbeat"}, set(), set(), set())
+        first_hat_swung = track_spec._drum_events_for_bar(0, "breakbeat", {"drums": "breakbeat", "drum_swing": 0.2}, set(), set(), set())
+        off_beat = [beat for voice, beat, _, _ in first_hat_straight if voice == "hat_closed"][1]
+        off_beat_swung = [beat for voice, beat, _, _ in first_hat_swung if voice == "hat_closed"][1]
+        self.assertGreater(off_beat_swung, off_beat)
+
+        # an explicit section drum_swing still wins over meta.swing
+        mixed = {
+            **base,
+            "meta": {**base["meta"], "swing": 0.2},
+            "sections": [{"start_bar": 0, "end_bar": 1, "drum_swing": 0.0}],
+        }
+        _, tl_mixed = track_spec.render_track_spec(mixed, sr=8000)
+        self.assertEqual(tl_mixed["kicks"], tl_straight["kicks"])
+
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"meta\.swing"):
+            track_spec.validate_track_spec({**base, "meta": {**base["meta"], "swing": 0.9}})
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"meta\.swing"):
+            track_spec.validate_track_spec({**base, "meta": {**base["meta"], "swing": "hard"}})
+
+    def test_lattice_ignition_showcase_renders_and_passes_strict_harmony(self) -> None:
+        track = Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json"
+        if not track.is_file():
+            self.skipTest("lattice_ignition.track.json is not bundled")
+        spec = json.loads(track.read_text(encoding="utf-8"))
+        sequences.expand_spec(spec)  # must not raise
+        report = harmony.analyze_harmony(spec)
+        self.assertTrue(report["passed"], report["diagnostics"])
+        self.assertEqual(report["metrics"]["outside_scale_rate"], 0.0)
+        self.assertEqual(report["metrics"]["outside_chord_rate"], 0.0)
+        self.assertEqual(spec["instruments"]["lead"]["synth"], "analog_lead")
+        self.assertEqual(spec["harmony"]["policy"], "strict")
+        self.assertGreater(spec["meta"]["swing"], 0.0)
+
+        stereo, timeline = track_spec.render_track_spec(spec, sr=8000)
+        self.assertEqual(stereo.shape[0], 2)
+        self.assertTrue(np.all(np.isfinite(stereo)))
+        self.assertLessEqual(float(np.max(np.abs(stereo))), 1.0)
+        self.assertEqual(len(timeline["sections"]), 2)
+        self.assertEqual(len(timeline["chords"]), 9)
+        self.assertGreater(len(timeline["kicks"]), 0)
+        self.assertGreater(len(timeline["lead"]), 0)
+        self.assertTrue(any(g["generator"] == "van_der_corput" for g in timeline["generations"]))
+        self.assertTrue(any(g["generator"] == "arrangement_sweep" for g in timeline["generations"]))
+
     def test_sequences_cli_lists_and_dumps(self) -> None:
         self.assertEqual(sequences.main(["--list"]), 0)
         with tempfile.TemporaryDirectory() as tmp:
