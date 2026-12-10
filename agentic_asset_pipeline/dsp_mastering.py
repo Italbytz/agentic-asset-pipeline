@@ -242,6 +242,102 @@ def synth_fm_voice(
     return np.sin(phi_c + mod_idx * mod) * amp_env
 
 
+def synth_analog_lead(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator,
+    voices: int = 3,
+    detune_cents: float = 16.0,
+    duty: float = 0.5,
+    pulse_mix: float = 0.65,
+    sub_level: float = 0.22,
+    sub_octave: int = 1,
+    amp_attack_s: float = 0.012,
+    amp_decay_s: float = 0.12,
+    amp_sustain: float = 0.78,
+    amp_release_s: float = 0.12,
+    cutoff_hz: float = 2800.0,
+    q: float = 0.9,
+    filter_env_hz: float = 4200.0,
+    filter_attack_s: float = 0.010,
+    filter_decay_s: float = 0.14,
+    filter_sustain: float = 0.35,
+    filter_release_s: float = 0.10,
+    filter_mode: str = "lp",
+    width: float = 1.0,
+) -> np.ndarray:
+    """Synthesize a unison-detuned analog brass lead, natively stereo `(2, n)`.
+
+    The voice stacks `voices` bandlimited PolyBLEP oscillators spread symmetrically in
+    cents and panned equal-power across the field, mixes each with a pulse wave of the
+    given `duty`, adds a mono sub-oscillator `sub_octave` octaves down for weight, and
+    opens a per-note state-variable filter envelope so every note *blooms* the way an
+    analog brass lead does.
+
+    `sub_level` is deliberately conservative: because the mastering chain normalises to
+    *peak*, a fat sub-oscillator steals headroom from the mid/presence bands that make a
+    lead cut through a mix. Measure before raising it. Unlike the 2-OP FM voices the fundamental is never alone:
+    detuning decorrelates the channels, so the result has real stereo width.
+
+    Because the filter envelope is per note, a bus-level `cutoff_hz`/`filter_env_hz`
+    (applied later by the renderer's per-instrument DSP) is an additional tone control on
+    top of this bloom, not a replacement — raise or omit it for a brighter lead.
+    """
+    n = max(0, int(round(dur * sr)))
+    if n == 0 or sr <= 0 or freq <= 0.0:
+        return np.zeros((2, n), dtype=np.float64)
+
+    voice_count = max(1, int(voices))
+    if voice_count > 1:
+        cents = np.linspace(-detune_cents, detune_cents, voice_count)
+        pans = np.linspace(-1.0, 1.0, voice_count) * float(np.clip(width, 0.0, 1.0))
+    else:
+        cents = np.array([0.0], dtype=np.float64)
+        pans = np.array([0.0], dtype=np.float64)
+
+    mix = float(np.clip(pulse_mix, 0.0, 1.0))
+    dur_exact = n / float(sr)
+    out = np.zeros((2, n), dtype=np.float64)
+    for offset, pan in zip(cents, pans):
+        voice_freq = freq * (2.0 ** (float(offset) / 12.0))
+        saw = _polyblep_saw_samples(voice_freq, n, sr, phase0=float(rng.random()))
+        pulse = polyblep_pulse(voice_freq, dur_exact, sr, duty=duty, phase0=float(rng.random()))[:n]
+        wave = (1.0 - mix) * saw + mix * pulse
+        angle = (float(pan) + 1.0) * np.pi / 4.0
+        out[0] += wave * math.cos(angle)
+        out[1] += wave * math.sin(angle)
+    out *= math.sqrt(2.0) / voice_count
+
+    if sub_level > 0.0:
+        t = np.arange(n, dtype=np.float64) / float(sr)
+        sub = np.sin(2.0 * np.pi * (freq / (2.0 ** int(sub_octave))) * t) * float(sub_level)
+        out[0] += sub
+        out[1] += sub
+
+    out *= adsr_envelope(
+        n,
+        sr,
+        attack_s=amp_attack_s,
+        decay_s=amp_decay_s,
+        sustain=amp_sustain,
+        release_s=amp_release_s,
+    )
+
+    if cutoff_hz > 0.0 and (filter_env_hz != 0.0 or q > 0.0):
+        env = adsr_envelope(
+            n,
+            sr,
+            attack_s=filter_attack_s,
+            decay_s=filter_decay_s,
+            sustain=filter_sustain,
+            release_s=filter_release_s,
+        )
+        cutoff = np.clip(float(cutoff_hz) + float(filter_env_hz) * env, 20.0, 0.45 * float(sr))
+        out = svf_filter(out, sr, cutoff, q=q, mode=filter_mode)
+    return out
+
+
 def synth_rimshot(sr: int, rng: np.random.Generator) -> np.ndarray:
     """Synthesize a crisp wooden rimshot / sidestick transient."""
     t = np.arange(int(0.11 * sr)) / sr
@@ -498,6 +594,34 @@ def svf_filter(
             for ch in range(arr.shape[0])
         ]
     )
+
+
+def parametric_eq(
+    signal: np.ndarray,
+    sr: int,
+    freq_hz: float,
+    gain: float = 1.0,
+    q: float = 1.0,
+) -> np.ndarray:
+    """Boost or cut a narrow band around `freq_hz` (peak EQ, SVF-resonance based).
+
+    Implemented as `dry + (gain - 1) * bandpass(dry)`, so unity gain is exactly the input
+    and the curve is monotone in `gain`. This is the missing mixing lever for leads: a
+    unison analog voice carries plenty of fundamental and sideband energy but still needs a
+    targeted presence lift to cut through a dense bus, and per-note filter envelopes cannot
+    provide that without dulling the bloom.
+    """
+    arr = np.asarray(signal, dtype=np.float64)
+    if arr.size == 0:
+        return arr.copy()
+    g = float(gain)
+    if g == 1.0:
+        return arr.copy()
+    bp = svf_filter(arr, sr, float(freq_hz), q=float(np.clip(q, 0.3, 12.0)), mode="bp")
+    # the ZDF bandpass output is proportional to Q near resonance; normalise so that
+    # gain is perceived as a linear multiplier on the band rather than a Q-dependent one
+    scale = 1.0 / max(0.5, float(np.clip(q, 0.5, 6.0)))
+    return arr + (g - 1.0) * bp * scale
 
 
 def _one_pole_lp(x: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarray:
