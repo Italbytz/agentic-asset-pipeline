@@ -397,6 +397,114 @@ class TestGodotAssetPipeline(unittest.TestCase):
         with self.assertRaises(ValueError):
             dsp_mastering.svf_filter(mono, sr, np.ones(n - 1))
 
+    def test_adsr_envelope_and_lfo_signal(self) -> None:
+        sr = 44100
+        n = sr  # 1.0 s
+        env = dsp_mastering.adsr_envelope(
+            n, sr, attack_s=0.05, decay_s=0.1, sustain=0.6, release_s=0.2
+        )
+        self.assertEqual(env.shape, (n,))
+        self.assertTrue(np.all(np.isfinite(env)))
+        self.assertGreaterEqual(float(np.min(env)), 0.0)
+        self.assertLessEqual(float(np.max(env)), 1.0)
+        self.assertAlmostEqual(float(env[0]), 0.0, places=5)
+        att_end = int(round(0.05 * sr)) - 1
+        self.assertAlmostEqual(float(env[att_end]), 1.0, places=4)
+        sustain_idx = int(round(0.4 * sr))
+        self.assertAlmostEqual(float(env[sustain_idx]), 0.6, places=4)
+        self.assertAlmostEqual(float(env[-1]), 0.0, places=5)
+
+        short_gate = dsp_mastering.adsr_envelope(
+            n, sr, attack_s=0.02, decay_s=0.05, sustain=0.5, release_s=0.1, gate_samples=int(0.3 * sr)
+        )
+        self.assertAlmostEqual(float(short_gate[int(0.45 * sr)]), 0.0, places=5)
+        self.assertEqual(dsp_mastering.adsr_envelope(0, sr).shape, (0,))
+
+        for wf in ("sine", "triangle", "saw", "sample_and_hold"):
+            lfo = dsp_mastering.lfo_signal(
+                n, sr, bpm=120.0, rate_beats=0.5, waveform=wf, rng=np.random.default_rng(7)
+            )
+            self.assertEqual(lfo.shape, (n,))
+            self.assertTrue(np.all(np.isfinite(lfo)))
+            self.assertGreaterEqual(float(np.min(lfo)), -1.0 - 1e-12)
+            self.assertLessEqual(float(np.max(lfo)), 1.0 + 1e-12)
+
+        sh1 = dsp_mastering.lfo_signal(
+            n, sr, bpm=120.0, rate_beats=0.25, waveform="sample_and_hold", rng=np.random.default_rng(99)
+        )
+        sh2 = dsp_mastering.lfo_signal(
+            n, sr, bpm=120.0, rate_beats=0.25, waveform="sample_and_hold", rng=np.random.default_rng(99)
+        )
+        self.assertTrue(np.array_equal(sh1, sh2))
+        with self.assertRaises(ValueError):
+            dsp_mastering.lfo_signal(100, sr, waveform="square")
+
+    def test_waveshape_modes_dc_removal_and_oversampling(self) -> None:
+        sr = 44100
+        n = 22051  # odd length to verify FFT resampling shape preservation
+        t = np.arange(n, dtype=np.float64) / sr
+        mono = 0.8 * np.sin(2.0 * np.pi * 220.0 * t)
+        stereo = np.stack([mono, mono * 0.6])
+
+        for sig in (mono, stereo):
+            for mode in ("soft_tanh", "asym_tube"):
+                for os_factor in (1, 2):
+                    y = dsp_mastering.waveshape(
+                        sig, sr, mode=mode, drive=2.0, asym=0.25, oversample=os_factor
+                    )
+                    self.assertEqual(y.shape, sig.shape)
+                    self.assertTrue(np.all(np.isfinite(y)))
+                    self.assertLessEqual(float(np.max(np.abs(y))), 1.5)
+
+        raw_asym = np.tanh(2.5 * (mono + 0.35 * (mono**2))) / np.tanh(2.5)
+        shaped_asym = dsp_mastering.waveshape(
+            mono, sr, mode="asym_tube", drive=2.5, asym=0.35, oversample=2
+        )
+        raw_dc = abs(float(np.mean(raw_asym[n // 2 :])))
+        shaped_dc = abs(float(np.mean(shaped_asym[n // 2 :])))
+        self.assertGreater(raw_dc, 0.03)
+        self.assertLess(shaped_dc, raw_dc * 0.1)
+
+        with self.assertRaises(ValueError):
+            dsp_mastering.waveshape(mono, sr, mode="hard_clip")
+        with self.assertRaises(ValueError):
+            dsp_mastering.waveshape(mono, sr, oversample=4)
+
+    def test_stereo_chorus_and_damped_pingpong_delay(self) -> None:
+        sr = 44100
+        n = sr // 2
+        t = np.arange(n, dtype=np.float64) / sr
+        mono = 0.5 * np.sin(2.0 * np.pi * 330.0 * t)
+        chorus_from_mono = dsp_mastering.stereo_chorus(mono, sr, voices=4, mix=0.5)
+        self.assertEqual(chorus_from_mono.shape, (2, n))
+        self.assertTrue(np.all(np.isfinite(chorus_from_mono)))
+        self.assertLessEqual(float(np.max(np.abs(chorus_from_mono))), 1.0)
+        self.assertGreater(float(np.max(np.abs(chorus_from_mono[0] - chorus_from_mono[1]))), 1e-3)
+
+        chorus_from_stereo = dsp_mastering.stereo_chorus(np.stack([mono, mono]), sr)
+        self.assertEqual(chorus_from_stereo.shape, (2, n))
+        self.assertTrue(np.all(np.isfinite(chorus_from_stereo)))
+
+        burst_len = int(0.05 * sr)
+        total_len = sr
+        src = np.zeros((2, total_len), dtype=np.float64)
+        t_burst = np.arange(burst_len, dtype=np.float64) / sr
+        hf_burst = np.sin(2.0 * np.pi * 8000.0 * t_burst) * np.hanning(burst_len)
+        src[0, :burst_len] = hf_burst
+        src[1, :burst_len] = hf_burst
+
+        undamped = dsp_mastering.pingpong_delay(src, sr, delay_s=0.15, fb=0.6, taps=4)
+        damped = dsp_mastering.pingpong_delay(
+            src, sr, delay_s=0.15, fb=0.6, taps=4, damp_hz=2000.0, hp_hz=150.0
+        )
+        self.assertEqual(damped.shape, src.shape)
+        self.assertTrue(np.all(np.isfinite(damped)))
+
+        tail_start = int(0.3 * sr)
+        undamped_tail_rms = float(np.sqrt(np.mean(undamped[:, tail_start:] ** 2)))
+        damped_tail_rms = float(np.sqrt(np.mean(damped[:, tail_start:] ** 2)))
+        self.assertLess(damped_tail_rms, undamped_tail_rms * 0.35)
+
 
 if __name__ == "__main__":
     unittest.main()

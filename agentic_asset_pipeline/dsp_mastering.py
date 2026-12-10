@@ -443,19 +443,282 @@ def svf_filter(
     )
 
 
-def pingpong_delay(
-    stereo: np.ndarray, sr: int, delay_s: float = 0.375, fb: float = 0.38, taps: int = 5
+def _one_pole_lp(x: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarray:
+    """Apply a 1-pole lowpass filter to a 1D signal."""
+    n = len(x)
+    if n == 0 or sr <= 0:
+        return x.copy()
+    fc = float(np.clip(cutoff_hz, 1.0, 0.49 * float(sr)))
+    a = math.exp(-2.0 * math.pi * fc / float(sr))
+    b = 1.0 - a
+    out = np.empty(n, dtype=np.float64)
+    y = 0.0
+    xs = x.tolist()
+    for i in range(n):
+        y = b * xs[i] + a * y
+        out[i] = y
+    return out
+
+
+def _one_pole_hp(x: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarray:
+    """Apply a 1-pole highpass / DC-blocking filter to a 1D signal."""
+    n = len(x)
+    if n == 0 or sr <= 0:
+        return x.copy()
+    fc = float(np.clip(cutoff_hz, 0.5, 0.49 * float(sr)))
+    r = math.exp(-2.0 * math.pi * fc / float(sr))
+    g = 0.5 * (1.0 + r)
+    out = np.empty(n, dtype=np.float64)
+    x_prev = 0.0
+    y_prev = 0.0
+    xs = x.tolist()
+    for i in range(n):
+        xn = xs[i]
+        yn = g * (xn - x_prev) + r * y_prev
+        out[i] = yn
+        x_prev = xn
+        y_prev = yn
+    return out
+
+
+def adsr_envelope(
+    n_samples: int,
+    sr: int,
+    attack_s: float = 0.01,
+    decay_s: float = 0.1,
+    sustain: float = 0.7,
+    release_s: float = 0.15,
+    gate_samples: int | None = None,
 ) -> np.ndarray:
-    """Apply an alternating left/right ping-pong delay to a stereo buffer."""
+    """Generate a 1D ADSR envelope in [0.0, 1.0] of length `n_samples`."""
+    if n_samples <= 0:
+        return np.zeros(0, dtype=np.float64)
+    env = np.zeros(n_samples, dtype=np.float64)
+    sustain_level = float(np.clip(sustain, 0.0, 1.0))
+    n_att = max(0, int(round(max(0.0, attack_s) * sr)))
+    n_dec = max(0, int(round(max(0.0, decay_s) * sr)))
+    n_rel = max(0, int(round(max(0.0, release_s) * sr)))
+
+    if gate_samples is None:
+        gate = max(0, n_samples - n_rel)
+    else:
+        gate = int(np.clip(gate_samples, 0, n_samples))
+
+    idx = 0
+    if gate > 0:
+        if n_att > 0:
+            att_curve = (
+                np.ones(1, dtype=np.float64)
+                if n_att == 1
+                else np.linspace(0.0, 1.0, n_att, endpoint=True)
+            )
+            take = min(gate, n_att)
+            env[:take] = att_curve[:take]
+            idx = take
+        if idx < gate and n_dec > 0:
+            dec_curve = np.linspace(1.0, sustain_level, n_dec + 1, endpoint=True)[1:]
+            take = min(gate - idx, n_dec)
+            env[idx : idx + take] = dec_curve[:take]
+            idx += take
+        if idx < gate:
+            env[idx:gate] = sustain_level
+
+    if gate < n_samples and n_rel > 0:
+        rel_start = float(env[gate - 1]) if gate > 0 else 0.0
+        rel_curve = rel_start * np.linspace(1.0, 0.0, n_rel + 1, endpoint=True)[1:]
+        take = min(n_samples - gate, n_rel)
+        env[gate : gate + take] = rel_curve[:take]
+
+    return np.clip(env, 0.0, 1.0)
+
+
+def lfo_signal(
+    n_samples: int,
+    sr: int,
+    bpm: float = 120.0,
+    rate_beats: float = 1.0,
+    waveform: str = "sine",
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Generate a tempo-synced LFO in [-1.0, 1.0] for sine/triangle/saw/sample_and_hold."""
+    valid = {"sine", "triangle", "saw", "sample_and_hold"}
+    if waveform not in valid:
+        raise ValueError(f"Unsupported LFO waveform {waveform!r}; expected one of {sorted(valid)}")
+    if n_samples <= 0:
+        return np.zeros(0, dtype=np.float64)
+    if sr <= 0 or bpm <= 0.0 or rate_beats <= 0.0:
+        return np.zeros(n_samples, dtype=np.float64)
+
+    freq_hz = (float(bpm) / 60.0) / float(rate_beats)
+    phase_acc = np.arange(n_samples, dtype=np.float64) * (freq_hz / float(sr))
+    phase = phase_acc % 1.0
+
+    if waveform == "sine":
+        return np.sin(2.0 * np.pi * phase)
+    if waveform == "triangle":
+        return (2.0 / np.pi) * np.arcsin(np.sin(2.0 * np.pi * phase))
+    if waveform == "saw":
+        return 2.0 * phase - 1.0
+
+    gen = rng if rng is not None else np.random.default_rng(0)
+    step_idx = np.floor(phase_acc).astype(np.int64)
+    n_steps = int(step_idx[-1]) + 1
+    values = gen.uniform(-1.0, 1.0, size=n_steps)
+    return values[step_idx]
+
+
+def _waveshape_channel(
+    x: np.ndarray,
+    sr: int,
+    mode: str,
+    drive: float,
+    asym: float,
+    oversample: int,
+) -> np.ndarray:
+    """Apply waveshaping (with optional 2x FFT oversampling) to a 1D signal."""
+    n = len(x)
+    if n == 0:
+        return x.copy()
+
+    g = max(1e-6, float(drive))
+    norm = math.tanh(g)
+
+    def _shape(buf: np.ndarray) -> np.ndarray:
+        if mode == "soft_tanh":
+            return np.tanh(g * buf) / norm
+        return np.tanh(g * (buf + float(asym) * (buf * buf))) / norm
+
+    if oversample == 2 and n >= 4:
+        n2 = 2 * n
+        spec = np.fft.rfft(x)
+        spec_up = np.zeros(n + 1, dtype=np.complex128)
+        spec_up[: len(spec)] = spec * 2.0
+        if n % 2 == 0:
+            spec_up[n // 2] *= 0.5
+        x_up = np.fft.irfft(spec_up, n=n2)
+
+        y_up = _shape(x_up)
+
+        spec_y = np.fft.rfft(y_up)
+        freqs = np.fft.rfftfreq(n2, d=1.0 / (2.0 * float(sr)))
+        lo = 0.42 * float(sr)
+        hi = 0.48 * float(sr)
+        lp_mask = np.ones_like(freqs)
+        trans = (freqs > lo) & (freqs < hi)
+        lp_mask[trans] = 0.5 * (1.0 + np.cos(np.pi * (freqs[trans] - lo) / (hi - lo)))
+        lp_mask[freqs >= hi] = 0.0
+        spec_y *= lp_mask
+
+        spec_down = spec_y[: len(spec)] * 0.5
+        if n % 2 == 0:
+            spec_down[-1] = 0.0
+        y = np.fft.irfft(spec_down, n=n)
+    else:
+        y = _shape(x)
+
+    if mode == "asym_tube":
+        y = _one_pole_hp(y, sr, 10.0)
+    return y
+
+
+def waveshape(
+    signal: np.ndarray,
+    sr: int,
+    mode: str = "soft_tanh",
+    drive: float = 1.5,
+    asym: float = 0.15,
+    oversample: int = 2,
+) -> np.ndarray:
+    """Apply dual-stage waveshaping ('soft_tanh' or 'asym_tube') with optional 2x oversampling."""
+    if mode not in {"soft_tanh", "asym_tube"}:
+        raise ValueError(f"Unsupported waveshape mode {mode!r}; expected 'soft_tanh' or 'asym_tube'")
+    if oversample not in {1, 2}:
+        raise ValueError(f"Unsupported oversample factor {oversample!r}; expected 1 or 2")
+    arr = np.asarray(signal, dtype=np.float64)
+    if arr.ndim not in (1, 2):
+        raise ValueError(f"signal must be 1D or 2D, got shape {arr.shape}")
+    if arr.ndim == 1:
+        return _waveshape_channel(arr, sr, mode, drive, asym, oversample)
+    return np.stack(
+        [_waveshape_channel(arr[ch], sr, mode, drive, asym, oversample) for ch in range(arr.shape[0])]
+    )
+
+
+def stereo_chorus(
+    signal: np.ndarray,
+    sr: int,
+    voices: int = 4,
+    base_delay_ms: float = 15.0,
+    depth_ms: float = 3.0,
+    rate_hz: float = 0.45,
+    mix: float = 0.45,
+) -> np.ndarray:
+    """Apply a multi-voice stereo chorus with fractional linear interpolation."""
+    arr = np.asarray(signal, dtype=np.float64)
+    if arr.ndim == 1:
+        stereo_in = np.stack([arr, arr])
+    elif arr.ndim == 2 and arr.shape[0] == 2:
+        stereo_in = arr
+    else:
+        raise ValueError(f"signal must be 1D or 2D (2, samples), got shape {arr.shape}")
+
+    n = stereo_in.shape[1]
+    if n == 0 or sr <= 0:
+        return stereo_in.copy()
+
+    n_voices = max(1, int(voices))
+    mix_c = float(np.clip(mix, 0.0, 1.0))
+    base_samples = max(0.0, float(base_delay_ms)) * 0.001 * float(sr)
+    depth_samples = max(0.0, float(depth_ms)) * 0.001 * float(sr)
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    sample_idx = np.arange(n, dtype=np.float64)
+
+    wet = np.zeros((2, n), dtype=np.float64)
+    for ch in range(2):
+        ch_offset = 0.0 if ch == 0 else (math.pi / max(2, n_voices))
+        x = stereo_in[ch]
+        for v in range(n_voices):
+            phase = 2.0 * math.pi * v / n_voices + ch_offset
+            lfo = np.sin(2.0 * math.pi * float(rate_hz) * t + phase)
+            delay = np.maximum(0.0, base_samples + depth_samples * lfo)
+            read_pos = sample_idx - delay
+            idx0 = np.floor(read_pos).astype(np.int64)
+            frac = read_pos - idx0
+            idx1 = idx0 + 1
+            v0 = np.where((idx0 >= 0) & (idx0 < n), x[np.clip(idx0, 0, n - 1)], 0.0)
+            v1 = np.where((idx1 >= 0) & (idx1 < n), x[np.clip(idx1, 0, n - 1)], 0.0)
+            wet[ch] += v0 * (1.0 - frac) + v1 * frac
+        wet[ch] /= float(n_voices)
+
+    return (1.0 - mix_c) * stereo_in + mix_c * wet
+
+
+def pingpong_delay(
+    stereo: np.ndarray,
+    sr: int,
+    delay_s: float = 0.375,
+    fb: float = 0.38,
+    taps: int = 5,
+    damp_hz: float | None = None,
+    hp_hz: float | None = None,
+) -> np.ndarray:
+    """Apply an alternating left/right ping-pong delay with optional feedback damping."""
     out = stereo.copy()
     n = stereo.shape[1]
     d = int(delay_s * sr)
-    mono = stereo.mean(axis=0)
+    if d <= 0:
+        return out
+    tap_sig = stereo.mean(axis=0)
     for k in range(1, taps + 1):
         shift = k * d
         if shift >= n:
             break
-        out[k % 2, shift:] += mono[: n - shift] * (fb**k)
+        if damp_hz is not None:
+            tap_sig = _one_pole_lp(tap_sig, sr, damp_hz)
+        if hp_hz is not None:
+            tap_sig = _one_pole_hp(tap_sig, sr, hp_hz)
+        tap_sig = tap_sig * fb
+        out[k % 2, shift:] += tap_sig[: n - shift]
     return out
 
 
