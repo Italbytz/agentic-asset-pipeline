@@ -1,9 +1,9 @@
-# Logic Pro Instrumentenzuordnung: Negril Morning Sun
+# Logic Pro Instrument Mapping: Negril Morning Sun
 
-- **Quelle:** `negril_sunset.track.json` (78 BPM, 8 Takte)
-- **Stil:** Roots Reggae / One-Drop
+- **Source:** `negril_sunset.track.json` (78 BPM, 8 bars)
+- **Style:** Roots Reggae / One-Drop
 
-| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |
+| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |
 |---|---|---|
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> 808 Flex` | `Drums & Percussion -> Acoustic Drums -> Slow Jam` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Steel Plates` | `Drums & Percussion -> Acoustic Drums -> Roots` |

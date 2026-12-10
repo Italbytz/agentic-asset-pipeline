@@ -1,9 +1,9 @@
-# Logic Pro Instrumentenzuordnung: Orbital Canticle (Full 5-Act Arrangement)
+# Logic Pro Instrument Mapping: Orbital Canticle (Full 5-Act Arrangement)
 
-- **Quelle:** `orbital_canticle.track.json` (120 BPM, 36 Takte)
-- **Stil:** Demoscene Trance (72s Multi-Act)
+- **Source:** `orbital_canticle.track.json` (120 BPM, 36 bars)
+- **Style:** Demoscene Trance (72s Multi-Act)
 
-| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |
+| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |
 |---|---|---|
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> Roland TR-909` | `Drums & Percussion -> Electronic Drums -> Tough Kit` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Analog Architecture` | `Drums & Percussion -> Acoustic Drums -> Four on the Floor` |

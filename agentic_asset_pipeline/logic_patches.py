@@ -291,12 +291,12 @@ def write_logic_mapping(
     target.parent.mkdir(parents=True, exist_ok=True)
 
     lines = [
-        f"# Logic Pro Instrumentenzuordnung: {meta.get('title', src.stem)}",
+        f"# Logic Pro Instrument Mapping: {meta.get('title', src.stem)}",
         "",
-        f"- **Quelle:** `{src.name}` ({meta.get('bpm')} BPM, {meta.get('bars')} Takte)",
-        f"- **Stil:** {meta.get('style', '-')}",
+        f"- **Source:** `{src.name}` ({meta.get('bpm')} BPM, {meta.get('bars')} bars)",
+        f"- **Style:** {meta.get('style', '-')}",
         "",
-        "| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |",
+        "| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |",
         "|---|---|---|",
     ]
     for r in rows:
@@ -308,7 +308,7 @@ def write_logic_mapping(
 
 def _gm_to_logic_candidates(prog: int, is_classical: bool) -> tuple[list[str], list[str], str]:
     """Map a General MIDI program (0-127) to (primary_candidates, alt_candidates, note)."""
-    note = "GM >= 96 (in Logic ggf. auf neue Software-Instrument-Spur ⌥⌘S ziehen)" if prog >= 96 else ""
+    note = "GM >= 96 (drag region onto a new Software Instrument track ⌥⌘S in Logic if needed)" if prog >= 96 else ""
     if 0 <= prog <= 3:
         return ["Keyboard -> Acoustic Piano -> Steinway Grand Piano"], ["Keyboard -> Electric Piano -> Deluxe Classic"], note
     if 4 <= prog <= 7:
@@ -457,9 +457,9 @@ def write_midi_logic_mapping(
     target.parent.mkdir(parents=True, exist_ok=True)
 
     lines = [
-        f"# Logic Pro Instrumentenzuordnung: `{src.name}`",
+        f"# Logic Pro Instrument Mapping: `{src.name}`",
         "",
-        "| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative | Hinweis |",
+        "| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative | Notes |",
         "|---|---|---|---|",
     ]
     for r in rows:

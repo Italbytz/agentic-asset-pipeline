@@ -1,9 +1,9 @@
-# Logic Pro Instrumentenzuordnung: Cyber Boss Rush
+# Logic Pro Instrument Mapping: Cyber Boss Rush
 
-- **Quelle:** `cyber_boss.track.json` (156 BPM, 8 Takte)
-- **Stil:** Chiptune / Boss Action
+- **Source:** `cyber_boss.track.json` (156 BPM, 8 bars)
+- **Style:** Chiptune / Boss Action
 
-| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |
+| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |
 |---|---|---|
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> Roland TR-909` | `Drums & Percussion -> Electronic Drums -> Tough Kit` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Analog Architecture` | `Drums & Percussion -> Acoustic Drums -> Four on the Floor` |

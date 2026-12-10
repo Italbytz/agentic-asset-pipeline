@@ -1,9 +1,9 @@
-# Logic Pro Instrumentenzuordnung: Orbital Canticle (Act III Loop)
+# Logic Pro Instrument Mapping: Orbital Canticle (Act III Loop)
 
-- **Quelle:** `orbital_canticle_act3.track.json` (120 BPM, 8 Takte)
-- **Stil:** Demoscene Trance (Claude Opus 5.5 Reference)
+- **Source:** `orbital_canticle_act3.track.json` (120 BPM, 8 bars)
+- **Style:** Demoscene Trance (Claude Opus 5.5 Reference)
 
-| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |
+| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |
 |---|---|---|
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> Roland TR-909` | `Drums & Percussion -> Electronic Drums -> Tough Kit` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Analog Architecture` | `Drums & Percussion -> Acoustic Drums -> Four on the Floor` |

@@ -1,9 +1,9 @@
-# Logic Pro Instrumentenzuordnung: Orbital Pulse
+# Logic Pro Instrument Mapping: Orbital Pulse
 
-- **Quelle:** `orbital_pulse.track.json` (138 BPM, 8 Takte)
-- **Stil:** Demoscene Trance
+- **Source:** `orbital_pulse.track.json` (138 BPM, 8 bars)
+- **Style:** Demoscene Trance
 
-| MIDI-Spur | Empfohlener Logic-Pro-Patch (verifiziert) | Alternative |
+| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |
 |---|---|---|
 | `drums_kick` | `Drums & Percussion -> Electronic Drums -> Roland TR-909` | `Drums & Percussion -> Electronic Drums -> Tough Kit` |
 | `drums_snare` | `Drums & Percussion -> Electronic Drums -> Analog Architecture` | `Drums & Percussion -> Acoustic Drums -> Four on the Floor` |
