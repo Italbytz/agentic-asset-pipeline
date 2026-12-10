@@ -49,7 +49,6 @@ Source = "https://github.com/Italbytz/agentic-asset-pipeline"
 [project.scripts]
 arcade-loop = "agentic_asset_pipeline.generate_arcade_loop:main"
 asset-doctor = "agentic_asset_pipeline.dependencies:main"
-godot-asset-doctor = "agentic_asset_pipeline.dependencies:main"
 godot-shot-qa = "agentic_asset_pipeline.qa:main"
 logic-patches = "agentic_asset_pipeline.logic_patches:main"
 midi-master = "agentic_asset_pipeline.midi_master:main"

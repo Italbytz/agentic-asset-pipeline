@@ -1,15 +1,15 @@
-# Godot Asset Pipeline (`agentic_asset_pipeline`)
+# Agentic Asset Pipeline (`agentic_asset_pipeline`)
 
-Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmpeg`, Normal-Maps sowie wiederverwendbare Python/NumPy-Synthese- und Studio-Mastering-Pipeline, inspiriert von *ORBITAL CANTICLE*).
+Zentrales Build- und Asset-Tooling für Games & Web3D (`FluidSynth`, `SoX`, `FFmpeg`, Normal-Maps sowie wiederverwendbare Python/NumPy-Synthese- und Studio-Mastering-Pipeline, inspiriert von *ORBITAL CANTICLE*).
 
 ## Abhängigkeitsprüfung
 
 Externe Werkzeuge werden beim ersten Aufruf einer betroffenen Pipeline explizit geprüft. Fehlende Binärdateien erzeugen eine konkrete Fehlermeldung statt eines stillen No-Op oder eines rohen `FileNotFoundError`.
 
 ```bash
-godot-asset-doctor
-godot-asset-doctor --feature midi --strict
-godot-asset-doctor --feature qa
+asset-doctor
+asset-doctor --feature midi --strict
+asset-doctor --feature qa
 ```
 
 Die Prüfung kennt die Features `audio`, `midi`, `stems`, `textures`, `qa` und `blender`. `--feature` kann wiederholt werden. `--strict` liefert einen Fehler-Exitcode, sobald eine ausgewählte Abhängigkeit fehlt.

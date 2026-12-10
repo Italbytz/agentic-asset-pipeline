@@ -146,18 +146,12 @@ def synth_supersaw(
     sr: int,
     rng: np.random.Generator,
     voices: tuple[float, ...] = (-0.14, -0.06, 0.0, 0.06, 0.14),
-    bandlimited: bool = True,
 ) -> np.ndarray:
-    """Synthesize a detuned multi-voice supersaw pad."""
+    """Synthesize a bandlimited detuned multi-voice supersaw pad."""
     out = np.zeros(n_samples, dtype=np.float64)
-    if bandlimited:
-        for detune in voices:
-            voice_freq = freq * (2.0 ** (detune / 12.0))
-            out += _polyblep_saw_samples(voice_freq, n_samples, sr, phase0=float(rng.uniform()))
-    else:
-        t = np.arange(n_samples) / sr
-        for detune in voices:
-            out += saw_wave(freq * (2.0 ** (detune / 12.0)) * t + rng.uniform())
+    for detune in voices:
+        voice_freq = freq * (2.0 ** (detune / 12.0))
+        out += _polyblep_saw_samples(voice_freq, n_samples, sr, phase0=float(rng.uniform()))
     return out / max(1, len(voices))
 
 
@@ -172,17 +166,21 @@ def synth_pluck(
 
 
 def synth_fm_lead(freq: float, dur: float, sr: int, bright: float = 1.0) -> np.ndarray:
-    """Synthesize an expressive FM lead with vibrato and decaying modulation index."""
-    n = int((dur + 0.22) * sr)
-    t = np.arange(n) / sr
-    vib = 1.0 + 0.0045 * np.sin(2.0 * np.pi * 5.6 * t) * np.clip((t - 0.18) / 0.3, 0.0, 1.0)
-    phase = 2.0 * np.pi * np.cumsum(freq * vib) / sr
-    mod_index = (2.2 * np.exp(-t * 3.5) + 0.7) * bright
-    sig = np.sin(phase + mod_index * np.sin(2.0 * phase)) * 0.7 + np.sin(phase * 0.5) * 0.15
-    sig += saw_wave(freq * 1.004 * t + 0.3) * 0.18 * bright
-    env = np.clip(t / 0.012, 0.0, 1.0) * (0.72 + 0.28 * np.exp(-t * 4.0))
-    env *= np.clip((dur + 0.22 - t) / 0.22, 0.0, 1.0)
-    return sig * env
+    """Synthesize an expressive FM lead via the unified 2-OP FM voice engine."""
+    return synth_fm_voice(
+        freq,
+        dur,
+        sr,
+        ratio=2.0,
+        mod_index=0.7 * bright,
+        mod_env_amount=2.2 * bright,
+        mod_decay_s=0.22,
+        feedback=0.18 * min(1.5, bright),
+        amp_attack_s=0.012,
+        amp_decay_s=0.18,
+        amp_sustain=0.72,
+        amp_release_s=0.22,
+    )
 
 
 def synth_fm_voice(

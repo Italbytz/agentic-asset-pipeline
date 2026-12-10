@@ -347,12 +347,10 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
         rng1 = np.random.default_rng(42)
         rng2 = np.random.default_rng(42)
-        ss1 = dsp_mastering.synth_supersaw(4000.0, n, sr, rng1, bandlimited=True)
-        ss2 = dsp_mastering.synth_supersaw(4000.0, n, sr, rng2, bandlimited=True)
+        ss1 = dsp_mastering.synth_supersaw(4000.0, n, sr, rng1)
+        ss2 = dsp_mastering.synth_supersaw(4000.0, n, sr, rng2)
         self.assertTrue(np.array_equal(ss1, ss2))
-        ss_naive = dsp_mastering.synth_supersaw(4000.0, n, sr, np.random.default_rng(42), bandlimited=False)
         self.assertEqual(ss1.shape, (n,))
-        self.assertFalse(np.array_equal(ss1, ss_naive))
 
     def test_polyblep_pulse_duty_cycles(self) -> None:
         sr = 44100
