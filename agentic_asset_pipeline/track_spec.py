@@ -130,10 +130,14 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
             )
         drums = section.get("drums")
         bass = section.get("bass")
+        drum_swing = section.get("drum_swing", 0.0)
         if drums is not None and drums not in DRUM_STYLES:
             raise TrackSpecError(f"sections[{index}].drums is not a supported drum style: {drums!r}")
         if bass is not None and bass not in BASS_SYNTHS:
             raise TrackSpecError(f"sections[{index}].bass is not a supported bass synth: {bass!r}")
+        swing_value = _expect_number(drum_swing, f"sections[{index}].drum_swing", minimum=0.0)
+        if swing_value > 0.45:
+            raise TrackSpecError(f"sections[{index}].drum_swing must be <= 0.45")
 
     lead_notes = patterns.get("lead", [])
     if not isinstance(lead_notes, list):
@@ -224,6 +228,18 @@ def _drum_events_for_bar(
         for step in range(steps):
             gain = 0.18 + 0.5 * (step / 7.0)
             events.append(("snare", start_beat + step * 0.25, gain, 0.1 * ((step % 2) * 2 - 1)))
+    swing = float(np.clip(section.get("drum_swing", 0.0), 0.0, 0.45))
+    if swing > 0.0:
+        swung: list[tuple[str, float, float, float]] = []
+        for voice, beat, gain, pan in events:
+            beat_int = float(np.floor(beat))
+            within_beat = beat - beat_int
+            if within_beat <= 0.5:
+                shifted = beat_int + within_beat * (1.0 + 2.0 * swing)
+            else:
+                shifted = beat_int + 0.5 + swing + (within_beat - 0.5) * (1.0 - 2.0 * swing)
+            swung.append((voice, shifted, gain, pan))
+        events = swung
     return events
 
 
@@ -412,6 +428,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         "arp_gain": 1.0 if arp_enabled else 0.0,
         "pad_gain": 1.0,
         "lead_bright": 1.0,
+        "lead_gain": 1.0,
     }
 
     kick_times_all: list[float] = []
@@ -553,7 +570,15 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                         f = dsp.midi_hz(seq[k % len(seq)] + 12)
                         dur_s = arp_step_beats * beat_sec * 0.85
                         if arp_synth == "karplus_strong":
-                            sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.994, brightness=0.55)
+                            sig = dsp.synth_karplus_strong(
+                                f,
+                                dur_s,
+                                sr,
+                                rng,
+                                damping=float(arp_cfg.get("damping", 0.994)),
+                                brightness=float(arp_cfg.get("brightness", 0.55)),
+                                strike_mix=float(arp_cfg.get("strike_mix", 0.25)),
+                            )
                         else:
                             sig = dsp.synth_pluck(f, dur_s, sr, decay=float(arp_cfg.get("decay", 14.0)))
                         dsp.place_stereo(
@@ -614,7 +639,14 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                 else:
                     bright = lead_bright * float(sec_l.get("lead_bright", 1.0))
                     sig = dsp.synth_fm_lead(f, dur_s * 0.9, sr, bright=bright)
-                dsp.place_stereo(lead, sig, lt_abs, sr, gain=lead_gain, pan=0.14 * np.sin(idx * 0.7))
+                dsp.place_stereo(
+                    lead,
+                    sig,
+                    lt_abs,
+                    sr,
+                    gain=lead_gain * float(sec_l.get("lead_gain", 1.0)),
+                    pan=0.14 * np.sin(idx * 0.7),
+                )
                 if rep == reps - 1:
                     lead_events.append({"t": round(lt_rel, 4), "note": int(midi_note), "dur": round(dur_s, 4)})
 
@@ -694,20 +726,38 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         mono_below_hz=float(dsp_cfg.get("mid_side_mono_hz", 130.0)),
         side_width=float(dsp_cfg.get("mid_side_width", 1.25)),
     )
-    if is_loop:
-        shaped = dsp.repair_loop_seam(shaped, sr)
     loop_stereo = dsp.master_limit(
         shaped,
         drive=float(dsp_cfg.get("drive", 1.32)),
         peak=float(dsp_cfg.get("peak", 0.90)),
+        sr=sr,
     )
+    if is_loop:
+        loop_stereo = dsp.repair_loop_seam(loop_stereo, sr)
     bands = dsp.analyse_bands(loop_stereo, sr, loop_dur, fps=60.0)
+    section_markers = [
+        {
+            "name": str(section.get("name", f"Section {index + 1}")),
+            "start": round(float(section.get("start_bar", 0)) * 4.0 * beat_sec, 4),
+            "end": round(float(section.get("end_bar", bars)) * 4.0 * beat_sec, 4),
+        }
+        for index, section in enumerate(sections)
+    ]
+    fx_markers: dict[str, list[float]] = {}
+    for key in ("impacts", "risers", "snare_rolls", "breath_bars", "final_kicks"):
+        if key in fx_cfg:
+            fx_markers[key] = [
+                round(float(bar) * 4.0 * beat_sec, 4)
+                for bar in fx_cfg[key]
+            ]
     timeline = {
         "title": meta.get("title", "untitled"),
         "bpm": bpm,
         "bars": bars,
         "loop": is_loop,
         "loop_duration": round(loop_dur, 4),
+        "sections": section_markers,
+        "fx": fx_markers,
         "kicks": kick_times_loop,
         "lead": lead_events,
         "bands": bands,
@@ -867,6 +917,7 @@ def export_track_midi(
         "bass_gain": 1.0,
         "arp_gain": 1.0 if arp_enabled else 0.0,
         "pad_gain": 1.0,
+        "lead_gain": 1.0,
     }
 
     breath_bars = set(int(b) for b in fx_cfg.get("breath_bars", []))
@@ -929,7 +980,14 @@ def export_track_midi(
             else:
                 dur_chord = bars_per_chord * bar_ticks - 20
                 for m in chord_notes:
-                    add_note("pad", 2, t0, dur_chord, m, 74)
+                    add_note(
+                        "pad",
+                        2,
+                        t0,
+                        dur_chord,
+                        m,
+                        int(round(74 * min(1.0, float(sec_c.get("pad_gain", 1.0))))),
+                    )
 
         for b_idx in range(bars_per_chord):
             cur_bar = bar0 + b_idx
@@ -963,9 +1021,17 @@ def export_track_midi(
                     add_note("arp", 3, b_start + k * step_t, max(10, step_t - 20), seq[k % len(seq)] + 12, vel)
 
     for bar_i, bt_in_bar, midi_note, dur_b in lead_notes:
+        sec_l = _section_for_bar(int(bar_i), sections, sec_defaults)
         tl = int(round((float(bar_i) * 4.0 + float(bt_in_bar)) * tpqn))
         dl = int(round(float(dur_b) * tpqn)) - 20
-        add_note("lead", 4, tl, dl, int(midi_note), 106)
+        add_note(
+            "lead",
+            4,
+            tl,
+            dl,
+            int(midi_note),
+            max(1, int(round(106 * min(1.0, float(sec_l.get("lead_gain", 1.0)))))),
+        )
 
     # Keep only non-empty tracks (drop unused bass_sub/drums_fx if a track has none)
     def _has_notes(evs: list[tuple[int, bytes]]) -> bool:

@@ -167,9 +167,8 @@ def render_seamless_loop(preset_name: str, sr: int = dsp.SR_DEFAULT) -> tuple[np
     mix = drums * 0.92 + verb + (pad * 0.36 + arp * 0.22) * duck + np.stack([bass, bass]) * 0.42 * duck + lead * 0.42
 
     # Slice exact 2nd half for seamless loop
-    loop_stereo = dsp.master_limit(
-        dsp.repair_loop_seam(mix[:, n_loop : n_loop * 2], sr)
-    )
+    loop_stereo = dsp.master_limit(mix[:, n_loop : n_loop * 2], sr=sr)
+    loop_stereo = dsp.repair_loop_seam(loop_stereo, sr)
     bands = dsp.analyse_bands(loop_stereo, sr, loop_dur, fps=60.0)
     timeline = {
         "preset": preset_name,

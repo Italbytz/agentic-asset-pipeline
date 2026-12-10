@@ -821,9 +821,19 @@ def make_stereo_reverb_ir(
     return ir
 
 
-def master_limit(stereo: np.ndarray, drive: float = 1.5, peak: float = 0.89) -> np.ndarray:
-    """Apply warm tanh soft-clipping and normalize to target peak."""
-    normed = stereo / (np.max(np.abs(stereo)) + 1e-9)
+def master_limit(
+    stereo: np.ndarray,
+    drive: float = 1.5,
+    peak: float = 0.89,
+    sr: int = SR_DEFAULT,
+) -> np.ndarray:
+    """Remove DC offset, apply warm tanh soft-clipping, and normalize to target peak."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] != 2:
+        raise ValueError(f"stereo must have shape (2, samples), got {arr.shape}")
+    centered = arr - np.mean(arr, axis=1, keepdims=True)
+    blocked = np.stack([_one_pole_hp(centered[ch], sr, 10.0) for ch in range(2)])
+    normed = blocked / (np.max(np.abs(blocked)) + 1e-9)
     warm = np.tanh(normed * drive) / np.tanh(drive)
     return warm * (peak / (np.max(np.abs(warm)) + 1e-9))
 
@@ -841,6 +851,9 @@ def repair_loop_seam(stereo: np.ndarray, sr: int, fade_ms: float = 10.0) -> np.n
     t = np.linspace(0.0, 1.0, n_fade)
     smoothstep = t * t * (3.0 - 2.0 * t)
     out[:, -n_fade:] += delta[:, None] * smoothstep[None, :]
+    peak = float(np.max(np.abs(out)))
+    if peak > 1.0:
+        out /= peak
     return out
 
 

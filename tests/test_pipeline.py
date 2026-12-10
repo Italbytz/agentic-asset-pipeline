@@ -84,6 +84,8 @@ class TestGodotAssetPipeline(unittest.TestCase):
         loop = np.stack([np.linspace(-0.4, 0.2, 1000), np.linspace(0.6, -0.1, 1000)])
         repaired = dsp_mastering.repair_loop_seam(loop, 1000, fade_ms=10.0)
         self.assertTrue(np.allclose(repaired[:, 0], repaired[:, -1]))
+        dc = np.full((2, 44100), 0.25)
+        self.assertLess(float(np.max(np.abs(np.mean(dsp_mastering.master_limit(dc), axis=1)))), 0.01)
 
     def test_blender_helpers_outside_blender(self) -> None:
         with self.assertRaises(RuntimeError):
@@ -231,6 +233,30 @@ class TestGodotAssetPipeline(unittest.TestCase):
             [round(t * 480.0 / 0.5) for t in timeline["kicks"]],
         )
         self.assertEqual(len(snare_ticks), 6)
+
+    def test_drum_swing_and_timeline_markers(self) -> None:
+        spec = {
+            "meta": {"title": "Swing markers", "bpm": 120, "bars": 1, "seed": 7, "loop": False},
+            "instruments": {"drums": {"style": "one_drop"}, "arp": {"enabled": False}},
+            "sections": [
+                {"name": "B", "start_bar": 0, "end_bar": 1, "drum_swing": 0.2}
+            ],
+            "fx": {"impacts": [0], "risers": [0]},
+            "patterns": {"chords": [[[60], 36]], "lead": []},
+        }
+        _, timeline = track_spec.render_track_spec(spec, sr=8000)
+        self.assertEqual(timeline["sections"], [{"name": "B", "start": 0.0, "end": 2.0}])
+        self.assertEqual(timeline["fx"], {"impacts": [0.0], "risers": [0.0]})
+        events = track_spec._drum_events_for_bar(
+            0,
+            "one_drop",
+            spec["sections"][0],
+            set(),
+            set(),
+            set(),
+        )
+        hat_times = [beat for voice, beat, _, _ in events if voice == "hat_closed"]
+        self.assertGreater(hat_times[1], 0.5)
 
     def test_track_spec_validation_reports_unsupported_values(self) -> None:
         invalid_style = {

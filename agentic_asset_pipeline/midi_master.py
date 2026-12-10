@@ -286,9 +286,9 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
 
     mix = drums * 1.05 + verb + (pad * 0.85 + bass * 0.95) * duck + lead * 0.95
     final_stereo = mix[:, n_1x : n_1x * 2] if loop_2x else mix
+    final_stereo = dsp.master_limit(final_stereo, drive=1.45, peak=0.89, sr=sr)
     if loop_2x:
         final_stereo = dsp.repair_loop_seam(final_stereo, sr)
-    final_stereo = dsp.master_limit(final_stereo, drive=1.45, peak=0.89)
 
     stem_name = os.path.splitext(os.path.basename(mid_path))[0] + "_mastered"
     wav_out = os.path.join(out_dir, f"{stem_name}.wav")
