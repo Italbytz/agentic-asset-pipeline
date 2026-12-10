@@ -30,7 +30,7 @@ Alle Assets (Audio, 3D-Meshes, Normal-Maps, QA-Screenshots) sollen **reproduzier
 
 Als fachliche Referenz für künftige Synthese- und Effekt-Upgrades ist **Surge XT** unter `artifacts/references/external/surge` im Monorepo eingebunden.
 
-> **Lizenz- und Architektur-Grenze:** Surge XT steht unter **GPL-3.0**. Es wird **kein C++-Code direkt kopiert oder portiert**; stattdessen dient Surge XT als **DSP-Konzept- und Preset-Referenz** (wie Obertöne, Filterkurven, Verstimmungen und FX-Topologien aufgebaut sind), während `agentic-asset-pipeline` auf sauberen, vektorisierten Eigenimplementierungen in NumPy basiert.
+> **Lizenz- und Architektur-Grenze:** Surge XT steht unter **GPL-3.0**. Es wird **kein C++-Code direkt kopiert oder portiert**; stattdessen dient Surge XT als **DSP-Konzept- und Preset-Referenz** (wie Obertöne, Filterkurven, Verstimmungen und FX-Topologien aufgebaut sind), während `agentic-asset-pipeline` auf sauberen, vektorisierten Eigenimplementierungen in NumPy basiert. Die reine Verhaltens- und Mathematik-Spezifikation für den Clean-Room-Nachbau liegt in [`docs/CLEAN_ROOM_DSP_SPEC.md`](docs/CLEAN_ROOM_DSP_SPEC.md).
 
 ### Konkrete Ausbaustufen (Roadmap Audio)
 1. **PolyBLEP Anti-Aliasing:** Bandbegrenzte Sägezahn- und Puls-Oszillatoren, um digitales Aliasing bei hohen Lead-Noten (> 3 kHz) zu eliminieren.
