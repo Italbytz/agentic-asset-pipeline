@@ -172,6 +172,10 @@ PATCH_BY_SYNTH: dict[str, dict[str, tuple[list[str], list[str]]]] = {
         "pluck": (["Synthesizer -> Plucked -> Drop Saw Pluck"], ["Synthesizer -> Plucked -> Future Rave Pluck"]),
     },
     "lead": {
+        "analog_lead": (
+            ["Synthesizer -> Brass -> The Final Lead"],
+            ["Synthesizer -> Brass -> Bright Synth Brass"],
+        ),
         "karplus_strong": (["Mallet -> Marimba"], ["Synthesizer -> Pad -> Steel Dreams"]),
         "pluck": (["Synthesizer -> Plucked -> Drop Saw Pluck"], ["Mallet -> Vibraphone"]),
         "polyblep_pulse": (["Synthesizer -> Lead -> Saturn Lead"], ["Synthesizer -> Lead -> Big Wave Lead"]),

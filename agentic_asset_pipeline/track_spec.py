@@ -36,7 +36,7 @@ DRUM_STYLES = {
 BASS_SYNTHS = {"none", "sub_pad", "sub_bass", "karplus_strong", "pluck", "polyblep_pulse"}
 PAD_SYNTHS = {"none", "supersaw", "drawbar_organ", "polyblep_pulse"}
 ARP_SYNTHS = {"pluck", "karplus_strong"}
-LEAD_SYNTHS = {"none", "fm_lead", "fm_voice", "karplus_strong", "pluck", "polyblep_pulse"}
+LEAD_SYNTHS = {"none", "analog_lead", "fm_lead", "fm_voice", "karplus_strong", "pluck", "polyblep_pulse"}
 RHYTHM_VOICES = {"kick", "snare", "rim", "hat_closed", "hat_open"}
 SECTION_OVERRIDES = {
     "drums": DRUM_STYLES,
@@ -78,6 +78,9 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
     if isinstance(bars_value, bool) or not isinstance(bars_value, int) or bars_value <= 0:
         raise TrackSpecError("meta.bars must be a positive integer")
     bars = bars_value
+    swing_value = _expect_number(meta.get("swing", 0.0), "meta.swing", minimum=0.0)
+    if swing_value > 0.45:
+        raise TrackSpecError("meta.swing must be <= 0.45")
 
     instruments = spec.get("instruments", {})
     sections = spec.get("sections", [])
@@ -102,6 +105,8 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
             raise TrackSpecError(
                 f"instruments.{role}.{field} must be one of {sorted(choices)}, got {value!r}"
             )
+        if "bus_filter" in cfg and not isinstance(cfg["bus_filter"], bool):
+            raise TrackSpecError(f"instruments.{role}.bus_filter must be a boolean")
 
     chord_entries = patterns.get("chords")
     if not isinstance(chord_entries, list) or not chord_entries:
@@ -364,6 +369,7 @@ def _build_drums(
     sections: list[dict[str, Any]],
     fx_cfg: dict[str, Any],
     rhythm_events: list[Any] | None = None,
+    swing_default: float = 0.0,
 ) -> tuple[list[float], list[float]]:
     """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times).
 
@@ -390,7 +396,7 @@ def _build_drums(
     kicks_rel: list[float] = []
 
     for bar in range(bars):
-        sec = _section_for_bar(bar, sections, {"drums": default_style})
+        sec = _section_for_bar(bar, sections, {"drums": default_style, "drum_swing": swing_default})
         style = sec.get("drums", default_style)
         bar_rel = bar * 4.0 * beat_sec
         voices = {
@@ -444,7 +450,12 @@ def _apply_instrument_dsp(
         if drive_val > 0.0:
             bus = dsp.waveshape(bus, sr, mode=ws_mode, drive=drive_val)
 
-    if any(k in cfg for k in ("cutoff_hz", "filter_env_hz", "lfo_to_cutoff")):
+    # `bus_filter: false` opts a voice out of the one-shot bus envelope, which is correct
+    # for pads but dulls a note-based voice that already carries its own per-note filter
+    # envelope (e.g. `analog_lead`): the bus ADSR would only bloom on the first note.
+    if any(k in cfg for k in ("cutoff_hz", "filter_env_hz", "lfo_to_cutoff")) and cfg.get(
+        "bus_filter", True
+    ):
         base_cutoff = float(cfg.get("cutoff_hz", 2000.0))
         q_val = float(cfg.get("q", 1.2))
         filter_env_hz = float(cfg.get("filter_env_hz", 0.0))
@@ -478,6 +489,25 @@ def _apply_instrument_dsp(
             cutoff = np.clip(cutoff, 20.0, 0.45 * float(sr))
 
         bus = dsp.svf_filter(bus, sr, cutoff, q=q_val, mode=str(cfg.get("filter_mode", "lp")))
+
+    # Lead-bus highpass: a note-based voice whose peak is dominated by sub-oscillator
+    # energy and attack transients loses loudness under a peak-normalising master, because
+    # those components compete with the bass bus without adding perceived presence. Rolling
+    # off below ~150 Hz hands the headroom back to the mid band that actually cuts through.
+    if float(cfg.get("highpass_hz", 0.0)) > 0.0:
+        bus = np.stack([dsp._one_pole_hp(bus[ch], sr, float(cfg["highpass_hz"])) for ch in range(bus.shape[0])])
+
+    # Targeted presence lift: applied after the filter so it can restore the mid/presence
+    # energy a per-note envelope or a busy bus takes away. Linear and time-invariant, so a
+    # bus-level application is equivalent to per-note.
+    if cfg.get("presence_hz") is not None and float(cfg.get("presence_gain", 1.0)) != 1.0:
+        bus = dsp.parametric_eq(
+            bus,
+            sr,
+            float(cfg["presence_hz"]),
+            gain=float(cfg.get("presence_gain", 1.0)),
+            q=float(cfg.get("presence_q", 1.2)),
+        )
 
     if "chorus_mix" in cfg or "chorus_voices" in cfg:
         chorus_mix = float(cfg.get("chorus_mix", 0.4))
@@ -563,6 +593,9 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     bars = int(meta["bars"])
     seed = int(meta.get("seed", 42))
     is_loop = bool(meta.get("loop", True))
+    meta_swing = float(
+        np.clip(_expect_number(meta.get("swing", 0.0), "meta.swing", minimum=0.0), 0.0, 0.45)
+    )
     reps = 2 if is_loop else 1
 
     beat_sec = 60.0 / bpm
@@ -621,6 +654,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         "pad_gain": 1.0,
         "lead_bright": 1.0,
         "lead_gain": 1.0,
+        "drum_swing": meta_swing,
     }
 
     kick_times_all: list[float] = []
@@ -631,7 +665,17 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         rng = np.random.default_rng(seed)
         rep_off = rep * loop_dur
         k_all, k_rel = _build_drums(
-            drums, drum_style, bars, beat_sec, rep_off, sr, rng, sections, fx_cfg, rhythm_events
+            drums,
+            drum_style,
+            bars,
+            beat_sec,
+            rep_off,
+            sr,
+            rng,
+            sections,
+            fx_cfg,
+            rhythm_events,
+            meta_swing,
         )
         kick_times_all.extend(k_all)
         if rep == reps - 1:
@@ -831,6 +875,32 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                         release_s=float(lead_cfg.get("amp_release_s", 0.08)),
                     )
                     sig = raw * env
+                elif cur_lead_synth == "analog_lead":
+                    sig = dsp.synth_analog_lead(
+                        f,
+                        dur_s * 0.98,
+                        sr,
+                        rng,
+                        voices=int(lead_cfg.get("voices", 3)),
+                        detune_cents=float(lead_cfg.get("detune_cents", 16.0)),
+                        duty=float(lead_cfg.get("duty", 0.5)),
+                        pulse_mix=float(lead_cfg.get("pulse_mix", 0.65)),
+                        sub_level=float(lead_cfg.get("sub_level", 0.22)),
+                        sub_octave=int(lead_cfg.get("sub_octave", 1)),
+                        amp_attack_s=float(lead_cfg.get("amp_attack_s", 0.012)),
+                        amp_decay_s=float(lead_cfg.get("amp_decay_s", 0.12)),
+                        amp_sustain=float(lead_cfg.get("amp_sustain", 0.78)),
+                        amp_release_s=float(lead_cfg.get("amp_release_s", 0.12)),
+                        cutoff_hz=float(lead_cfg.get("cutoff_hz", 2800.0)),
+                        q=float(lead_cfg.get("q", 0.9)),
+                        filter_env_hz=float(lead_cfg.get("filter_env_hz", 4200.0)),
+                        filter_attack_s=float(lead_cfg.get("filter_attack_s", 0.010)),
+                        filter_decay_s=float(lead_cfg.get("filter_decay_s", 0.14)),
+                        filter_sustain=float(lead_cfg.get("filter_sustain", 0.35)),
+                        filter_release_s=float(lead_cfg.get("filter_release_s", 0.10)),
+                        filter_mode=str(lead_cfg.get("filter_mode", "lp")),
+                        width=float(lead_cfg.get("width", 1.0)),
+                    )
                 elif cur_lead_synth == "fm_voice":
                     sig = dsp.synth_fm_voice(
                         f,
@@ -1141,7 +1211,14 @@ def export_track_midi(
     bass_programs = {"sub_pad": 38, "sub_bass": 39, "karplus_strong": 33, "pluck": 42, "polyblep_pulse": 39}
     pad_programs = {"supersaw": 89, "drawbar_organ": 16, "polyblep_pulse": 90}
     arp_programs = {"pluck": 81, "karplus_strong": 12}
-    lead_programs = {"fm_lead": 80, "fm_voice": 81, "karplus_strong": 12, "pluck": 84, "polyblep_pulse": 80}
+    lead_programs = {
+        "analog_lead": 62,  # Bright Brass: Logic maps this to Synthesizer -> Brass
+        "fm_lead": 80,
+        "fm_voice": 81,
+        "karplus_strong": 12,
+        "pluck": 84,
+        "polyblep_pulse": 80,
+    }
     lead_synth = inst.get("lead", {}).get("synth", "fm_lead")
     bass_prog = bass_programs.get(bass_synth, 39)
     pad_prog = pad_programs.get(pad_synth, 89)
@@ -1223,6 +1300,7 @@ def export_track_midi(
         "arp_gain": 1.0 if arp_enabled else 0.0,
         "pad_gain": 1.0,
         "lead_gain": 1.0,
+        "drum_swing": float(np.clip(float(meta.get("swing", 0.0)), 0.0, 0.45)),
     }
 
     breath_bars = set(int(b) for b in fx_cfg.get("breath_bars", []))
