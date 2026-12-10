@@ -37,7 +37,8 @@ Key environment variables:
 - **`audio.py` & `textures.py`**:
   - Core helpers for SoundFont discovery (`find_soundfont`), MIDI note construction (`add_midi_note`), WAV normalization (`normalize_wav`), `render_midi_loop`, `save_dsp_ogg`, and normal-map / PPM export (`generate_normal_map`, `write_ppm`).
 - **`dsp_mastering.py`**:
-  - Synthesis building blocks: `polyblep_saw`, `polyblep_pulse`, `synth_supersaw`, `synth_fm_voice`, `synth_fm_lead`, `synth_pluck`, `synth_karplus_strong`, `synth_drawbar_organ`, `synth_sub_bass`, `synth_kick`, `synth_snare`, `synth_hat`, `synth_rimshot`
+  - Synthesis building blocks: `polyblep_saw`, `polyblep_pulse`, `synth_supersaw`, `synth_analog_lead` (unison-detuned PolyBLEP saw+pulse brass lead with mono sub-oscillator, per-note SVF filter bloom and native stereo width), `synth_fm_voice`, `synth_fm_lead`, `synth_pluck`, `synth_karplus_strong`, `synth_drawbar_organ`, `synth_sub_bass`, `synth_kick`, `synth_snare`, `synth_hat`, `synth_rimshot`
+  - Tonal shaping: `parametric_eq` (peak EQ as `dry + (gain-1) * bandpass(dry)`, unity-transparent) for targeted presence lifts that per-note filter envelopes cannot provide
   - Modulation & Studio DSP: `adsr_envelope`, `lfo_signal`, `svf_filter` (ZDF-SVF), `waveshape` (2× oversampling), `stereo_chorus`, `stft_filter`, `pingpong_delay` (with optional lowpass/highpass damping), `sidechain_duck`, `make_stereo_reverb_ir` + `fft_convolve`, `mid_side_shape`, `repair_loop_seam`, `master_limit`
   - Analysis & Export: `analyse_bands` (60 fps RMS/Low/Mid/High), `export_audio` (WAV + `ffmpeg` MP3)
 - **`generate_arcade_loop.py`** (CLI: `arcade-loop`):
@@ -59,8 +60,10 @@ Key environment variables:
     stem-master path/to/stems --out-dir /tmp/out --loop-2x
     ```
 - **`track_spec.py`** (CLI: `render-track` – Declarative `*.track.json` format):
-  - Renders reproducible JSON compositions (`tracks/*.track.json`) in pure NumPy DSP (`supersaw`, `polyblep_pulse`, `sub_bass`, `drawbar_organ`, `karplus_strong`, `fm_voice`, `fm_lead`, `pluck`, `svf_filter`, `waveshape`, `stereo_chorus`, sidechain, convolution reverb, mid/side, 2× loop slicing) including `timeline.json`.
+  - Renders reproducible JSON compositions (`tracks/*.track.json`) in pure NumPy DSP (`supersaw`, `polyblep_pulse`, `sub_bass`, `drawbar_organ`, `karplus_strong`, `fm_voice`, `fm_lead`, `analog_lead`, `pluck`, `svf_filter`, `waveshape`, `stereo_chorus`, sidechain, convolution reverb, mid/side, 2× loop slicing) including `timeline.json`.
+  - Per-instrument tone controls: `bus_filter: false` opts a note-based voice out of the one-shot bus filter envelope (which otherwise blooms only on the first note), `presence_hz`/`presence_gain`/`presence_q` apply a targeted peak-EQ lift, and `highpass_hz` rolls off sub energy that would steal headroom from a peak-normalising master.
   - Supports **explicit per-bar chord segmentation** (`[notes, root, startBar, endBar, gain?]`), **bar-specific bass/arp patterns** (`[bar, beat, semi, dur, gain]`), a dedicated **`patterns.rhythm`** voice slot, **per-section synth overrides for pad/arp/lead** (mirroring the existing drums/bass overrides, with matching GM program changes in the MIDI export) and **time-indexed DSP automation curves** (`dsp.<param>_curve` points interpolated per frame).
+  - `meta.swing` sets an arrangement-wide default drum swing (0–0.45) that any section's own `drum_swing` overrides, so a groove does not have to repeat the value in every section.
   - Example:
     ```bash
     render-track tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
@@ -133,6 +136,8 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across all five workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
 
-## Full-Stack Composition Showcase
+## Full-Stack Composition Showcases
 
 [`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
+
+[`examples/lattice_ignition/`](examples/lattice_ignition/README.md) is a compact 30.5-second lead-voice study. It documents, with measurements, why a low-index 2-OP `fm_voice` reads as weak next to Logic Pro's `Synthesizer -> Brass -> The Final Lead`, and how the new `synth_analog_lead` voice plus the `bus_filter` / `presence_*` / `highpass_hz` tone controls close that gap — including the finding that a peak-normalising master makes lead *level* irrelevant while lead *placement* is not.
