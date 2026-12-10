@@ -4,7 +4,7 @@ Supports both seamless game loops (`meta.loop = true`, 2x-loop-trick) and full
 multi-act demoscene / cinematic arrangements (`meta.loop = false`, `sections`, `fx`).
 
 Usage:
-  python3 -m godot_asset_pipeline.track_spec path/to/track.track.json --out-dir /tmp/out [--ogg] [--mp3]
+  python3 -m agentic_asset_pipeline.track_spec path/to/track.track.json --out-dir /tmp/out [--ogg] [--mp3]
 """
 
 from __future__ import annotations

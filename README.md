@@ -1,4 +1,4 @@
-# Godot Asset Pipeline (`godot_asset_pipeline`)
+# Godot Asset Pipeline (`agentic_asset_pipeline`)
 
 Zentrales Build- und Asset-Tooling für Godot-Spiele (`FluidSynth`, `SoX`, `FFmpeg`, Normal-Maps sowie wiederverwendbare Python/NumPy-Synthese- und Studio-Mastering-Pipeline, inspiriert von *ORBITAL CANTICLE*).
 
@@ -31,31 +31,31 @@ Wichtige Umgebungsvariablen:
   - Rendert Tracks **2× hintereinander** und schneidet exakt die **zweite Hälfte** aus (*2×-Loop-Trick*), sodass Hall- und Delay-Fahnen nahtlos loopen.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
+    PYTHONPATH=artifacts/packages/godot/agentic-asset-pipeline python3 -m agentic_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
     ```
 - **`midi_master.py`** (CLI: `midi-master` – Hybrid MIDI + SoundFont + NumPy-DSP):
   - Zerlegt eine `.mid`-Datei in Stems (`drums`, `bass`, `pad`, `lead`), rendert diese trocken via `fluidsynth` + SoundFont (`find_soundfont()`) und veredelt sie mit STFT-Filter, Ping-Pong-Delay, Kick-Sidechain-Ducking, FFT-Faltungshall und 2×-Loop-Schnitt.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.midi_master path/to/track.mid --out-dir /tmp/out
+    PYTHONPATH=artifacts/packages/godot/agentic-asset-pipeline python3 -m agentic_asset_pipeline.midi_master path/to/track.mid --out-dir /tmp/out
     ```
 - **`stem_master.py`** (CLI: `stem-master` – Logic Pro / DAW Stems + NumPy-DSP):
   - Nimmt einen Ordner mit gebouncten Einzel-Stems (`drums.wav`, `bass.wav`, `pad.wav`, `lead.wav` – inkl. 24-bit/48kHz Logic-Pro-Bounces), erkennt Kicks per `--midi` oder Sub-Bass-Transienten und wendet Sidechain-Ducking, STFT-Filter, Ping-Pong-Delay, FFT-Faltungshall & `tanh`-Mastering an.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
+    PYTHONPATH=artifacts/packages/godot/agentic-asset-pipeline python3 -m agentic_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out --loop-2x
     ```
 - **`track_spec.py`** (CLI: `render-track` – Deklaratives `*.track.json`-Format):
   - Rendert reproduzierbare JSON-Kompositionen (`tracks/*.track.json`) per reinem NumPy-DSP (`supersaw`, `sub_bass`, `drawbar_organ`, `karplus_strong`, `fm_lead`, `pluck`, `stft_filter`, Sidechain, Faltungshall, Mid/Side, 2×-Loop-Schnitt) inkl. `timeline.json`.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.track_spec artifacts/packages/godot/godot-asset-pipeline/tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
+    PYTHONPATH=artifacts/packages/godot/agentic-asset-pipeline python3 -m agentic_asset_pipeline.track_spec artifacts/packages/godot/agentic-asset-pipeline/tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
     ```
 - **`logic_patches.py` & `data/logic_patches.json`** (CLI: `logic-patches` – Verifizierter Logic-Pro-Patch-Katalog):
   - Speichert und durchsucht die lokal installierten Logic-Pro-`.patch`-Namen (217 Patches + 39 `MAContent10_AssetPack_*`-Pakete), damit Kompositionen mit Ziel Logic Pro exakte Library-Pfade erhalten.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.logic_patches --search "Trance"
+    PYTHONPATH=artifacts/packages/godot/agentic-asset-pipeline python3 -m agentic_asset_pipeline.logic_patches --search "Trance"
     ```
 - **`blender.py`** (Shared Headless Blender `bpy`-Helpers):
   - Zentrale Bausteine für prozedurale 3D-Assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` kompatibel mit Blender 3.x/4.x, `export_glb`).
@@ -63,7 +63,7 @@ Wichtige Umgebungsvariablen:
   - Erstellt GPU-Screenshots beliebiger Godot-Szenen (`--scene res://main.tscn`) oder ganzer Galerie-Einträge (`--gallery` für `entries/*/main.tscn`), ohne das Zielprojekt dauerhaft zu verändern.
   - Beispiel:
     ```bash
-    PYTHONPATH=artifacts/packages/godot/godot-asset-pipeline python3 -m godot_asset_pipeline.qa --project path/to/project --gallery --out /tmp/shots
+    PYTHONPATH=artifacts/packages/godot/agentic-asset-pipeline python3 -m agentic_asset_pipeline.qa --project path/to/project --gallery --out /tmp/shots
     ```
 
 ## SoundFont-Setup (für `midi_master`)

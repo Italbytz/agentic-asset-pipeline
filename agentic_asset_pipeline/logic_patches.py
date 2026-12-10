@@ -5,8 +5,8 @@ or queries the bundled `data/logic_patches.json` snapshot so compositions target
 Logic Pro always use exact, verified patch names instead of guessed ones.
 
 Usage:
-  python3 -m godot_asset_pipeline.logic_patches --search "Trance"
-  python3 -m godot_asset_pipeline.logic_patches --refresh
+  python3 -m agentic_asset_pipeline.logic_patches --search "Trance"
+  python3 -m agentic_asset_pipeline.logic_patches --refresh
 """
 
 from __future__ import annotations

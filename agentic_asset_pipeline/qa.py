@@ -1,8 +1,8 @@
 """Shared Godot `--shot` QA and gallery screenshot capture helpers.
 
 Usage:
-  python3 -m godot_asset_pipeline.qa --project path/to/godot_project --scene res://main.tscn --out shot.png
-  python3 -m godot_asset_pipeline.qa --project path/to/gallery_project --gallery --out gallery_shots
+  python3 -m agentic_asset_pipeline.qa --project path/to/godot_project --scene res://main.tscn --out shot.png
+  python3 -m agentic_asset_pipeline.qa --project path/to/gallery_project --gallery --out gallery_shots
 """
 
 from __future__ import annotations

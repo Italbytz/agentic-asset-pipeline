@@ -12,7 +12,7 @@ or sub-bass transient detection on drums), and applies:
   - Warm tanh soft-clipping + optional 2x-loop-trick slicing + timeline.json
 
 Usage:
-  python3 -m godot_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out [--midi track.mid] [--loop-2x]
+  python3 -m agentic_asset_pipeline.stem_master path/to/stems --out-dir /tmp/out [--midi track.mid] [--loop-2x]
 """
 
 from __future__ import annotations

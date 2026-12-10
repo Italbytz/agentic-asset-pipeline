@@ -124,7 +124,7 @@ def format_status(statuses: Iterable[DependencyStatus]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Diagnose external dependencies for godot-asset-pipeline.")
+    parser = argparse.ArgumentParser(description="Diagnose external dependencies for agentic-asset-pipeline.")
     parser.add_argument(
         "--feature",
         action="append",

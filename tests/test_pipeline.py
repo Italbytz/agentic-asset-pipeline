@@ -1,4 +1,4 @@
-"""Unit tests for godot_asset_pipeline."""
+"""Unit tests for agentic_asset_pipeline."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from godot_asset_pipeline import (
+from agentic_asset_pipeline import (
     add_midi_note,
     blender,
     dependencies,
@@ -19,8 +19,8 @@ from godot_asset_pipeline import (
     save_dsp_ogg,
     write_ppm,
 )
-from godot_asset_pipeline import generate_arcade_loop, logic_patches, midi_master, qa, stem_master, track_spec
-from godot_asset_pipeline.audio import _vlq
+from agentic_asset_pipeline import generate_arcade_loop, logic_patches, midi_master, qa, stem_master, track_spec
+from agentic_asset_pipeline.audio import _vlq
 
 
 class TestGodotAssetPipeline(unittest.TestCase):
@@ -248,7 +248,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
             track_spec.validate_track_spec(invalid_note)
 
     def test_dependency_diagnostics_are_actionable(self) -> None:
-        with patch("godot_asset_pipeline.dependencies.shutil.which", return_value=None):
+        with patch("agentic_asset_pipeline.dependencies.shutil.which", return_value=None):
             status = dependencies.dependency_status("ffmpeg")
             self.assertFalse(status.available)
             self.assertIn("Install", status.install_hint)
@@ -271,7 +271,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
     def test_doctor_cli_filters_features(self) -> None:
         with patch(
-            "godot_asset_pipeline.dependencies.dependency_status",
+            "agentic_asset_pipeline.dependencies.dependency_status",
             side_effect=lambda name: dependencies.DependencyStatus(
                 name=name,
                 available=name == "ffmpeg",

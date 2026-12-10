@@ -1,26 +1,64 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=69.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "godot-asset-pipeline"
+name = "agentic-asset-pipeline"
 version = "0.1.0"
-description = "Shared offline FluidSynth, SoX, FFmpeg, NumPy DSP audio mastering, Blender bpy, screenshot QA, and normal-map asset pipeline helpers for Godot games."
+description = "Agent-friendly offline audio mastering (FluidSynth, SoX, FFmpeg, NumPy DSP), MIDI/Logic Pro workflow, Blender bpy, normal-map, and Godot QA asset pipeline."
+readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+authors = [
+  { name = "Robin Nunkesser" },
+  { name = "agentic-asset-pipeline contributors" },
+]
+keywords = [
+  "game-assets",
+  "agentic",
+  "audio",
+  "midi",
+  "fluidsynth",
+  "dsp",
+  "blender",
+  "godot",
+  "pipeline",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Sound/Audio",
+  "Topic :: Multimedia :: Graphics :: 3D Modeling",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
 dependencies = ["numpy>=1.24"]
 
+[project.urls]
+Homepage = "https://github.com/Italbytz/agentic-asset-pipeline"
+Documentation = "https://github.com/Italbytz/agentic-asset-pipeline#readme"
+Source = "https://github.com/Italbytz/agentic-asset-pipeline"
+"Bug Tracker" = "https://github.com/Italbytz/agentic-asset-pipeline/issues"
+
 [project.scripts]
-arcade-loop = "godot_asset_pipeline.generate_arcade_loop:main"
-godot-asset-doctor = "godot_asset_pipeline.dependencies:main"
-godot-shot-qa = "godot_asset_pipeline.qa:main"
-logic-patches = "godot_asset_pipeline.logic_patches:main"
-midi-master = "godot_asset_pipeline.midi_master:main"
-render-track = "godot_asset_pipeline.track_spec:main"
-stem-master = "godot_asset_pipeline.stem_master:main"
+arcade-loop = "agentic_asset_pipeline.generate_arcade_loop:main"
+asset-doctor = "agentic_asset_pipeline.dependencies:main"
+godot-asset-doctor = "agentic_asset_pipeline.dependencies:main"
+godot-shot-qa = "agentic_asset_pipeline.qa:main"
+logic-patches = "agentic_asset_pipeline.logic_patches:main"
+midi-master = "agentic_asset_pipeline.midi_master:main"
+render-track = "agentic_asset_pipeline.track_spec:main"
+stem-master = "agentic_asset_pipeline.stem_master:main"
 
 [tool.setuptools.package-data]
-godot_asset_pipeline = ["data/*.json"]
+agentic_asset_pipeline = ["data/*.json"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["godot_asset_pipeline*"]
+include = ["agentic_asset_pipeline*"]

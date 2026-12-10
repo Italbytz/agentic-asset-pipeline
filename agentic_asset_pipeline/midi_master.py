@@ -2,12 +2,12 @@
 """
 Hybrid MIDI + SoundFont + NumPy DSP Mastering Pipeline.
 Splits a Standard MIDI file (.mid) into stems (drums, bass, pad, lead),
-renders dry stems via FluidSynth + SoundFont (auto-detected via godot_asset_pipeline),
+renders dry stems via FluidSynth + SoundFont (auto-detected via agentic_asset_pipeline),
 and applies studio DSP mastering (STFT filtering, ping-pong delay, kick-driven
 sidechain ducking, FFT convolution reverb, and tanh soft-clipping).
 
 Usage:
-  python3 -m godot_asset_pipeline.midi_master input.mid --out-dir /tmp/out [--loop] [--sf2 path]
+  python3 -m agentic_asset_pipeline.midi_master input.mid --out-dir /tmp/out [--loop] [--sf2 path]
 """
 
 from __future__ import annotations

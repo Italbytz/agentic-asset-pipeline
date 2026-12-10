@@ -5,7 +5,7 @@ Renders 2x back-to-back and slices the exact 2nd half so reverb & delay tails
 wrap cleanly without clicks.
 
 Usage:
-  python3 -m godot_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
+  python3 -m agentic_asset_pipeline.generate_arcade_loop --preset neon_arcade --out-dir /tmp/out
 """
 
 from __future__ import annotations
