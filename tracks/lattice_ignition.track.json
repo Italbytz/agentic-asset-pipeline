@@ -1,0 +1,71 @@
+{
+  "meta": {
+    "title": "Lattice Ignition",
+    "style": "Compact Electro / Generator Showcase",
+    "bpm": 126,
+    "bars": 16,
+    "swing": 0.14,
+    "seed": 2026
+  },
+  "harmony": {
+    "root": "D",
+    "scale": "natural_minor",
+    "policy": "strict",
+    "limits": {
+      "max_outside_scale_rate": 0.0,
+      "max_outside_chord_rate": 0.0,
+      "max_strong_beat_outside_chord_rate": 0.0,
+      "max_leap_semitones": 12
+    }
+  },
+  "instruments": {
+    "drums": { "style": "breakbeat" },
+    "bass": { "synth": "sub_bass", "warmth": 0.45, "gain": 0.72, "drive": 1.45, "waveshape_mode": "asym_tube" },
+    "pad": { "synth": "polyblep_pulse", "gain": 0.30, "chorus_mix": 0.42, "cutoff_hz": 2000.0, "lfo_to_cutoff": 550.0, "lfo_rate_beats": 4.0 },
+    "arp": { "enabled": true, "synth": "pluck", "decay": 15.0, "gain": 0.24 },
+    "lead": { "synth": "fm_voice", "ratio": 2.0, "mod_index": 1.6, "mod_env_amount": 2.4, "feedback": 0.34, "cutoff_hz": 4400.0, "q": 1.4, "gain": 0.40 }
+  },
+  "sections": [
+    { "name": "I · PULSE", "start_bar": 0, "end_bar": 8, "drums": "breakbeat", "pad": "polyblep_pulse", "lead_bright": 0.85 },
+    { "name": "II · IGNITION", "start_bar": 8, "end_bar": 16, "drums": "four_on_the_floor", "open_hat": true, "pad": "supersaw", "lead": "fm_voice", "lead_bright": 1.15 }
+  ],
+  "fx": { "impacts": [8], "risers": [7], "breath_bars": [7] },
+  "patterns": {
+    "chords": [
+      [[50, 53, 57, 62], 38, 0, 2],
+      [[46, 53, 58, 62], 34, 2, 4],
+      [[48, 55, 60, 64], 36, 4, 6],
+      [[45, 52, 57, 60], 33, 6, 8],
+      [[50, 53, 57, 62], 38, 8, 10],
+      [[46, 53, 58, 62], 34, 10, 12],
+      [[53, 57, 60, 65], 41, 12, 14],
+      [[48, 55, 60, 64], 36, 14, 15],
+      [[45, 52, 57, 60], 33, 15, 16]
+    ],
+    "bass_pattern": [
+      [0.0, 0, 0.45, 1.0], [0.5, 0, 0.35, 0.72], [1.0, 0, 0.45, 0.90], [1.5, 12, 0.35, 0.78],
+      [2.0, 0, 0.45, 1.0], [2.5, 7, 0.35, 0.82], [3.0, 0, 0.45, 0.90], [3.5, 12, 0.35, 0.78]
+    ],
+    "arp_step_beats": 0.25,
+    "rhythm": [
+      { "gen": "van_der_corput", "bars": [0, 16], "bits": 4, "grid": 0.25, "voices": ["rim", "hat_closed", "rim", "hat_open"], "gain": 0.42 }
+    ],
+    "lead": [
+      { "gen": "arrangement_sweep", "bars": [4, 16], "pitches": [62, 65, 69, 70, 72, 74, 77], "degree": 6, "dur": 0.75, "gain": 0.88, "grid": 0.5, "follow_chord": true }
+    ]
+  },
+  "dsp": {
+    "sidechain_depth_curve": [[0.0, 0.25], [8.0, 0.62], [16.0, 0.58]],
+    "sidechain_release": 9.0,
+    "delay_beats": 0.75,
+    "delay_fb": 0.36,
+    "delay_damp_hz": 2400.0,
+    "delay_hp_hz": 180.0,
+    "reverb_rt60": 1.8,
+    "reverb_mix": 0.42,
+    "mid_side_mono_hz": 125.0,
+    "mid_side_width": 1.28,
+    "drive": 1.42,
+    "peak": 0.90
+  }
+}
