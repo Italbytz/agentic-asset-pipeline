@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 import unittest
 import wave
@@ -20,7 +21,16 @@ from agentic_asset_pipeline import (
     save_dsp_ogg,
     write_ppm,
 )
-from agentic_asset_pipeline import generate_arcade_loop, harmony, logic_patches, midi_master, qa, stem_master, track_spec
+from agentic_asset_pipeline import (
+    generate_arcade_loop,
+    harmony,
+    logic_patches,
+    midi_master,
+    qa,
+    sequences,
+    stem_master,
+    track_spec,
+)
 from agentic_asset_pipeline.audio import _vlq
 
 
@@ -641,6 +651,372 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(stereo)))
         self.assertLessEqual(float(np.max(np.abs(stereo))), 1.0)
         self.assertEqual(len(timeline["lead"]), 2)
+
+    def test_gray_code_and_permutation_primitives(self) -> None:
+        self.assertEqual([sequences.gray_code(i) for i in range(4)], [0, 1, 3, 2])
+        self.assertEqual(sequences.bit_reverse(0b0110, 4), 0b0110)
+        self.assertEqual(sequences.bit_reverse(0b0001, 4), 0b1000)
+        self.assertAlmostEqual(sequences.radical_inverse(1), 0.5)
+        self.assertAlmostEqual(sequences.radical_inverse(2), 0.25)
+        self.assertAlmostEqual(sequences.radical_inverse(4), 0.125)
+
+        perms = sequences.steinhaus_johnson_trotter([10, 20, 30], 100)
+        self.assertEqual(len(perms), 6)
+        self.assertEqual(perms[0], [10, 20, 30])
+        for earlier, later in zip(perms, perms[1:]):
+            differing = [i for i, (a, b) in enumerate(zip(earlier, later)) if a != b]
+            self.assertEqual(len(differing), 2)
+            self.assertEqual(earlier[differing[1]], later[differing[0]])
+
+        subsets = sequences.gosper_subsets(6, 3, 100)
+        self.assertEqual(len(subsets), 20)
+        self.assertEqual(subsets[0], [0, 1, 2])
+        self.assertTrue(all(len(s) == 3 for s in subsets))
+        self.assertEqual(len({tuple(s) for s in subsets}), 20)
+
+        sums, counts = sequences.subset_sum_pmf([2, 3, 5])
+        self.assertEqual(sums, [0, 2, 3, 5, 7, 8, 10])
+        self.assertEqual([counts[s] for s in sums], [1, 1, 1, 2, 1, 1, 1])
+        with self.assertRaisesRegex(sequences.SequenceError, "positive"):
+            sequences.subset_sum_pmf([2, 0])
+
+    def test_median_level_sweep_is_adjacent_and_total(self) -> None:
+        order = sequences.median_level_sweep([1, 2, 3], [0.0, 10.0, 5.0])
+        self.assertEqual(order[0], 1)
+        self.assertEqual(len(order), 1 + 3)  # identity plus every pairwise crossing
+        with self.assertRaisesRegex(sequences.SequenceError, "distinct"):
+            sequences.median_level_sweep([1, 1], [0.0, 1.0])
+
+    def test_best_subset_trace_finds_truth(self) -> None:
+        design = [
+            [math.cos(math.pi * (i + 0.5) * j / 12) for i in range(12)] for j in range(6)
+        ]
+        truth = [1, 3, 4]
+        response = [sum(2.0 * design[j][i] for j in truth) for i in range(12)]
+        trace = sequences.best_subset_trace(design, response, 3)
+        self.assertEqual(trace[-1][0], truth)
+        self.assertLess(trace[-1][1], 1e-6)
+        for (_prev_support, prev_rss), (_support, rss) in zip(trace, trace[1:]):
+            self.assertLess(rss, prev_rss)
+        with self.assertRaisesRegex(sequences.SequenceError, "guardrail"):
+            sequences.best_subset_trace([[0.0] * 3] * 20, [0.0, 1.0, 2.0], 2)
+
+    def test_running_stat_uses_window_invariance(self) -> None:
+        values = [1.0, 9.0, 3.0, 7.0, 2.0, 8.0]
+        medians = sequences.running_stat(values, 3, "median")
+        self.assertEqual(medians, [3.0, 7.0, 3.0, 7.0])
+        self.assertEqual(sequences.running_stat(values, 3, "min"), [1.0, 3.0, 2.0, 2.0])
+        self.assertEqual(sequences.running_stat(values, 3, "range"), [8.0, 6.0, 5.0, 6.0])
+        self.assertEqual(sequences.running_stat([4.0, 4.0], 2, "qn"), [0.0])
+        with self.assertRaisesRegex(sequences.SequenceError, "cannot fill"):
+            sequences.running_stat([1.0], 3, "median")
+        with self.assertRaisesRegex(sequences.SequenceError, "unknown sliding-window"):
+            sequences.running_stat(values, 2, "mode")
+
+    def test_sequence_generators_expand_deterministically(self) -> None:
+        pool = [48, 51, 55, 58, 62]
+        for decl, slot in (
+            ({"gen": "arrangement_sweep", "degree": 4, "dur": 0.5}, "lead"),
+            ({"gen": "order_stat", "quantiles": [0.5, 0.25, 0.75], "dur": 0.5}, "lead"),
+            ({"gen": "gray_code", "mode": "sjt", "degree": 3, "dur": 0.25}, "arp"),
+            ({"gen": "partition_dp", "weights": [2, 3, 5], "steps": 6}, "rhythm"),
+            ({"gen": "van_der_corput", "bits": 3, "steps": 8}, "lead"),
+            ({"gen": "best_subset", "features": 4, "observations": 8, "k": 2}, "chords"),
+            ({"gen": "sliding_window", "window": 3, "length": 9, "lo": 0.2, "hi": 0.8}, "curve"),
+        ):
+            first = sequences.expand_generator(decl, slot, pool, 0, 8)
+            second = sequences.expand_generator(decl, slot, pool, 0, 8)
+            self.assertEqual(first, second, msg=f"{decl['gen']} is not deterministic")
+            self.assertTrue(first, msg=f"{decl['gen']} produced nothing")
+            if slot == "curve":
+                self.assertGreaterEqual(first[0][1], min(decl.get("lo", 0.0), decl.get("hi", 1.0)))
+                self.assertLessEqual(first[-1][1], max(decl.get("lo", 0.0), decl.get("hi", 1.0)))
+
+        with self.assertRaisesRegex(sequences.SequenceError, "unknown generator"):
+            sequences.expand_generator({"gen": "fibonacci"}, "lead", pool, 0, 8)
+        with self.assertRaisesRegex(sequences.SequenceError, "cannot fill slot"):
+            sequences.expand_generator({"gen": "sliding_window"}, "chords", pool, 0, 8)
+        with self.assertRaisesRegex(sequences.SequenceError, "end > start"):
+            sequences.expand_generator({"gen": "arrangement_sweep"}, "lead", pool, 4, 4)
+
+    def test_project_to_chord_moves_nearest_and_preserves(self) -> None:
+        triad = [48, 51, 55]
+        self.assertEqual(sequences.project_to_chord(51, triad), 51)
+        self.assertEqual(sequences.project_to_chord(60, triad), 60)
+        self.assertEqual(sequences.project_to_chord(50, triad), 51)
+        self.assertEqual(sequences.project_to_chord(53, triad), 51)
+        self.assertEqual(sequences.project_to_chord(57, triad), 55)
+        for note in range(36, 96):
+            projected = sequences.project_to_chord(note, triad)
+            self.assertIn(projected % 12, {48 % 12, 51 % 12, 55 % 12})
+            self.assertLessEqual(abs(projected - note), 6)
+
+    def test_chord_segments_accept_uniform_and_explicit_forms(self) -> None:
+        uniform = {"meta": {"bars": 8}, "patterns": {"chords": [[[60, 64, 67], 36], [[62, 65, 69], 38]]}}
+        segments = sequences.chord_segments(uniform)
+        self.assertEqual([s["start_bar"] for s in segments], [0, 4])
+        self.assertEqual([s["end_bar"] for s in segments], [4, 8])
+        self.assertEqual(sequences.chord_for_bar(segments, 5)["notes"], [62, 65, 69])
+
+        explicit = {
+            "meta": {"bars": 8},
+            "patterns": {"chords": [[[60, 64, 67], 36, 0, 3, 0.9], [[62, 65, 69], 38, 3, 8]]},
+        }
+        segments = sequences.chord_segments(explicit)
+        self.assertEqual([s["start_bar"] for s in segments], [0, 3])
+        self.assertEqual([s["end_bar"] for s in segments], [3, 8])
+        self.assertEqual(segments[0]["gain"], 0.9)
+        self.assertEqual(sequences.chord_for_bar(segments, 7)["root"], 38)
+
+        for bad, message in (
+            ({"meta": {"bars": 8}, "patterns": {"chords": [[[60], 36, 0, 3], [[62], 38, 4, 8]]}}, "gap"),
+            ({"meta": {"bars": 8}, "patterns": {"chords": [[[60], 36, 0, 5], [[62], 38, 4, 8]]}}, "overlaps"),
+            ({"meta": {"bars": 8}, "patterns": {"chords": [[[60], 36, 1, 8]]}}, "start at bar 0"),
+            ({"meta": {"bars": 8}, "patterns": {"chords": [[[60], 36, 0, 7]]}}, "but meta.bars"),
+            ({"meta": {"bars": 8}, "patterns": {"chords": [[[60], 36], [[62], 38, 0, 8]]}}, "cannot mix"),
+        ):
+            with self.assertRaisesRegex(sequences.SequenceError, message):
+                sequences.chord_segments(bad)
+
+    def test_generated_track_expands_validates_and_renders(self) -> None:
+        spec = {
+            "meta": {"title": "Generated", "bpm": 120, "bars": 8, "seed": 3, "loop": False},
+            "harmony": {"root": "C", "scale": "natural_minor", "policy": "strict"},
+            "instruments": {
+                "drums": {"style": "none"},
+                "bass": {"synth": "sub_bass", "gain": 0.4},
+                "pad": {"synth": "supersaw", "gain": 0.3},
+                "arp": {"enabled": True, "synth": "pluck", "gain": 0.2},
+                "lead": {"synth": "fm_voice", "gain": 0.3},
+            },
+            "sections": [
+                {"name": "A", "start_bar": 0, "end_bar": 4, "drums": "none", "pad": "supersaw", "lead": "none"},
+                {"name": "B", "start_bar": 4, "end_bar": 8, "drums": "breakbeat", "pad": "polyblep_pulse", "lead": "karplus_strong"},
+            ],
+            "patterns": {
+                "chords": [
+                    {"gen": "gray_code", "mode": "gosper", "degree": 5, "subset": 3, "pitches": [48, 51, 55, 58, 62], "grid": 2.0},
+                ],
+                "bass_pattern": [
+                    {"gen": "order_stat", "pitches": [36, 43, 48], "quantiles": [0.5, 0.25, 0.75], "dur": 0.5, "grid": 0.5},
+                ],
+                "arp_pattern": [
+                    {"gen": "van_der_corput", "pitches": [60, 63, 67], "bits": 3, "steps": 8, "dur": 0.25, "grid": 0.25},
+                ],
+                "rhythm": [
+                    {"gen": "partition_dp", "weights": [2, 3, 5], "steps": 6, "pitches": [48, 51, 55], "voices": ["kick", "snare", "hat_closed"], "gain": 0.6, "grid": 0.5, "per_bar": True},
+                ],
+                "lead": [
+                    {"gen": "arrangement_sweep", "bars": [4, 8], "degree": 4, "pitches": [60, 63, 65, 67], "dur": 0.5, "follow_chord": True},
+                ],
+            },
+            "dsp": {
+                "reverb_mix_curve": [
+                    {"gen": "sliding_window", "bars": [0, 8], "lo": 0.3, "hi": 0.6, "window": 3, "length": 10, "pitches": [48, 51, 55]},
+                ],
+                "drive_curve": [
+                    {"gen": "order_stat", "bars": [0, 8], "lo": 1.2, "hi": 1.6, "pitches": [48, 51, 55], "quantiles": [0.2, 0.5, 0.8]},
+                ],
+                "delay_beats": 0.5,
+                "delay_fb": 0.3,
+            },
+        }
+        resolved = sequences.expand_spec(spec)
+        self.assertGreaterEqual(len(resolved["generations"]), 7)
+        self.assertTrue(all(not sequences.is_generator(e) for e in resolved["patterns"]["lead"]))
+        self.assertEqual(sequences.expand_spec(resolved), resolved)  # idempotent
+
+        stereo, timeline = track_spec.render_track_spec(spec, sr=11025)
+        self.assertEqual(stereo.shape[0], 2)
+        self.assertTrue(np.all(np.isfinite(stereo)))
+        self.assertLessEqual(float(np.max(np.abs(stereo))), 1.0)
+        self.assertEqual(len(timeline["chords"]), 4)  # Gosper walk fills 8 bars in 2-bar segments
+        self.assertIn("reverb_mix_curve", timeline["automation"])
+        self.assertGreaterEqual(len(timeline["generations"]), 7)
+        self.assertGreater(len(timeline["kicks"]), 0)
+        # every generated lead note is a chord tone of the bar it sounds in
+        report = harmony.analyze_harmony(spec)
+        self.assertEqual(report["metrics"]["outside_chord_rate"], 0.0)
+        self.assertTrue(report["passed"], report["diagnostics"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "gen.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            mid_p = Path(tmp) / "gen.mid"
+            track_spec.export_track_midi(spec_p, mid_p)
+            tpqn, events = midi_master.parse_midi(str(mid_p))
+            stems, kicks, _ = midi_master.classify_events(tpqn, events)
+            self.assertGreater(len(kicks), 0)
+            self.assertTrue(stems["lead"])
+            raw = mid_p.read_bytes()
+            for name in (b"drums_kick", b"bass", b"pad", b"arp", b"lead"):
+                self.assertIn(name, raw)
+
+    def test_section_synth_override_changes_timbre(self) -> None:
+        base = {
+            "meta": {"title": "Override", "bpm": 120, "bars": 4, "seed": 5, "loop": False},
+            "instruments": {
+                "drums": {"style": "none"},
+                "bass": {"synth": "none"},
+                "pad": {"synth": "supersaw", "gain": 0.3},
+                "arp": {"enabled": False},
+                "lead": {"synth": "none"},
+            },
+            "patterns": {"chords": [[[48, 51, 55], 36, 0, 2], [[50, 53, 57], 38, 2, 4]], "lead": []},
+        }
+        plain, _ = track_spec.render_track_spec(base, sr=11025)
+        overridden = {**base, "sections": [{"name": "X", "start_bar": 2, "end_bar": 4, "pad": "drawbar_organ"}]}
+        with_override, timeline = track_spec.render_track_spec(overridden, sr=11025)
+        self.assertFalse(np.array_equal(plain, with_override))
+        half = with_override.shape[1] // 2
+        self.assertGreater(float(np.max(np.abs(with_override[:, half:]))), 0.0)
+        self.assertEqual(timeline["sections"][0]["name"], "X")
+        self.assertEqual(len(timeline["chords"]), 2)
+
+        invalid = {**base, "sections": [{"start_bar": 0, "end_bar": 1, "pad": "mystery"}]}
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"sections\[0\]\.pad"):
+            track_spec.validate_track_spec(invalid)
+
+    def test_dsp_automation_curves_are_sampled_and_clamped(self) -> None:
+        sr = 11025
+        spec = {
+            "meta": {"title": "Curves", "bpm": 120, "bars": 2, "seed": 11, "loop": False},
+            "instruments": {
+                "drums": {"style": "four_on_the_floor"},
+                "bass": {"synth": "sub_bass", "gain": 0.3},
+                "pad": {"synth": "supersaw", "gain": 0.3},
+                "arp": {"enabled": False},
+                "lead": {"synth": "none"},
+            },
+            "patterns": {"chords": [[[48, 51, 55], 36]], "lead": []},
+            "dsp": {"delay_beats": 0.0, "reverb_mix": 0.0, "sidechain_depth": 0.0},
+        }
+        static, _ = track_spec.render_track_spec(spec, sr=sr)
+        wild = {
+            **spec,
+            "dsp": {
+                **spec["dsp"],
+                "reverb_mix_curve": [[0.0, 9.0], [1.0, -4.0]],  # clamped into [0, 1]
+                "sidechain_depth_curve": [[0.0, 2.0], [1.0, -1.0]],  # clamped into [0, 0.95]
+                "drive_curve": [[0.0, 8.0], [1.0, 0.2]],  # clamped into [1, 6]
+                "peak_curve": [[0.0, 0.5], [1.0, 4.0]],  # clamped into [0.05, 1]
+            },
+        }
+        automated, timeline = track_spec.render_track_spec(wild, sr=sr)
+        self.assertFalse(np.array_equal(static, automated))
+        self.assertTrue(np.all(np.isfinite(automated)))
+        self.assertLessEqual(float(np.max(np.abs(automated))), 1.0)
+        self.assertEqual(sorted(timeline["automation"]), ["drive_curve", "peak_curve", "reverb_mix_curve", "sidechain_depth_curve"])
+
+        # a curve that starts and ends inside the arrangement holds flat outside
+        partial = {
+            **spec,
+            "dsp": {**spec["dsp"], "pad_gain_curve": [[0.4, 0.5], [0.6, 1.5]]},
+        }
+        _, partial_tl = track_spec.render_track_spec(partial, sr=sr)
+        self.assertIn("pad_gain_curve", partial_tl["automation"])
+
+    def test_sidechain_and_master_accept_automated_arrays(self) -> None:
+        sr = 11025
+        n = sr
+        times = np.arange(n) / sr
+        scalar = dsp_mastering.sidechain_duck(times, [0.5, 1.0], depth=0.5, release_rate=9.0)
+        vector = dsp_mastering.sidechain_duck(
+            times, [0.5, 1.0], depth=np.full(n, 0.5), release_rate=np.full(n, 9.0)
+        )
+        self.assertTrue(np.allclose(scalar, vector))
+        ramp = dsp_mastering.sidechain_duck(times, [0.5, 1.0], depth=np.linspace(0.0, 0.9, n))
+        self.assertTrue(np.all(np.isfinite(ramp)))
+        self.assertTrue(np.all(ramp <= 1.0 + 1e-12))
+
+        stereo = np.stack([np.sin(np.linspace(0, 20, n)), np.cos(np.linspace(0, 20, n))]) * 0.5
+        flat = dsp_mastering.master_limit(stereo, drive=1.4, peak=0.9, sr=sr)
+        automated = dsp_mastering.master_limit(
+            stereo, drive=np.full(n, 1.4), peak=np.full(n, 0.9), sr=sr
+        )
+        self.assertEqual(flat.shape, automated.shape)
+        self.assertLessEqual(float(np.max(np.abs(automated))), 0.9 + 1e-9)
+        with self.assertRaisesRegex(ValueError, "drive array must have"):
+            dsp_mastering.master_limit(stereo, drive=np.ones(n // 2), peak=0.9, sr=sr)
+        with self.assertRaisesRegex(ValueError, "side_width array must have"):
+            dsp_mastering.mid_side_shape(stereo, sr, side_width=np.ones(n // 2))
+
+        widened = dsp_mastering.mid_side_shape(stereo, sr, side_width=np.linspace(0.5, 1.5, n))
+        self.assertEqual(widened.shape, stereo.shape)
+        self.assertTrue(np.all(np.isfinite(widened)))
+
+    def test_pingpong_delay_automates_feedback_and_damping(self) -> None:
+        sr = 11025
+        n = sr // 2
+        src = np.zeros((2, n), dtype=np.float64)
+        burst = np.sin(np.arange(int(0.02 * sr)) * 40.0) * 0.5
+        src[0, : len(burst)] = burst
+        src[1, : len(burst)] = burst
+        fixed = dsp_mastering.pingpong_delay(src, sr, delay_s=0.1, fb=0.6, taps=3)
+        automated = dsp_mastering.pingpong_delay(
+            src, sr, delay_s=0.1, fb=np.full(n, 0.6), taps=3
+        )
+        self.assertTrue(np.allclose(fixed, automated))
+        silent = dsp_mastering.pingpong_delay(src, sr, delay_s=0.1, fb=np.zeros(n), taps=3)
+        self.assertTrue(np.array_equal(silent, src))
+        damped = dsp_mastering.pingpong_delay(
+            src, sr, delay_s=0.1, fb=0.6, taps=3, damp_hz=np.linspace(8000.0, 400.0, n)
+        )
+        tail = int(0.3 * sr)
+        self.assertLess(float(np.max(np.abs(damped[:, tail:]))), float(np.max(np.abs(fixed[:, tail:]))))
+
+    def test_vein_map_showcase_is_valid_and_harmonically_clean(self) -> None:
+        track = Path(__file__).resolve().parent.parent / "tracks" / "vein_map.track.json"
+        if not track.is_file():
+            self.skipTest("vein_map.track.json is not bundled")
+        spec = json.loads(track.read_text(encoding="utf-8"))
+        resolved = sequences.expand_spec(spec)
+        self.assertGreaterEqual(len(resolved["generations"]), 20)
+        levers = {row["lever"] for row in resolved["generations"]}
+        self.assertEqual(levers, {"A", "B", "C", "D", "E", "F", "G"})
+        self.assertTrue(all(not sequences.is_generator(e) for e in resolved["patterns"]["rhythm"]))
+
+        validated = track_spec.validate_track_spec(resolved)
+        self.assertEqual(validated["meta"]["bars"], 96)
+        report = harmony.analyze_harmony(spec)
+        self.assertTrue(report["passed"], report["diagnostics"])
+        self.assertEqual(report["metrics"]["outside_scale_rate"], 0.0)
+        self.assertEqual(report["metrics"]["outside_chord_rate"], 0.0)
+        self.assertEqual(report["metrics"]["strong_beat_outside_chord_rate"], 0.0)
+
+        stereo, timeline = track_spec.render_track_spec(spec, sr=8000)
+        self.assertEqual(stereo.shape[0], 2)
+        self.assertTrue(np.all(np.isfinite(stereo)))
+        self.assertLessEqual(float(np.max(np.abs(stereo))), 1.0)
+        self.assertEqual(len(timeline["sections"]), 7)
+        self.assertEqual(len(timeline["chords"]), 20)
+        self.assertGreater(len(timeline["kicks"]), 100)
+        self.assertGreater(len(timeline["automation"]), 8)
+
+    def test_sequences_cli_lists_and_dumps(self) -> None:
+        self.assertEqual(sequences.main(["--list"]), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "cli.track.json"
+            spec_p.write_text(
+                json.dumps(
+                    {
+                        "meta": {"bpm": 120, "bars": 4, "loop": False},
+                        "patterns": {
+                            "chords": [[[48, 51, 55], 36]],
+                            "lead": [{"gen": "van_der_corput", "bits": 2, "pitches": [48, 51, 55], "dur": 0.5}],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(sequences.main([str(spec_p), "--dump-resolved"]), 0)
+            dumped = Path(tmp) / "cli.track.resolved.track.json"
+            self.assertTrue(dumped.is_file())
+            data = json.loads(dumped.read_text(encoding="utf-8"))
+            self.assertEqual(len(data["generations"]), 1)
+            self.assertEqual(data["generations"][0]["lever"], "G")
+        with self.assertRaises(SystemExit):
+            sequences.main([])
 
 
 if __name__ == "__main__":
