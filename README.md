@@ -88,3 +88,7 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 ## Audio Comparison
 
 [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across all five workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
+
+## Full-Stack Composition Showcase
+
+[`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
