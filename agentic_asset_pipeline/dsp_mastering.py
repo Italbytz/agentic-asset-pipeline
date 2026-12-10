@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import subprocess
 import wave
@@ -23,6 +24,65 @@ def midi_hz(midi: float) -> float:
 def saw_wave(phase: np.ndarray) -> np.ndarray:
     """Generate a bipolar [-1, 1] sawtooth wave from normalized phase."""
     return 2.0 * (phase % 1.0) - 1.0
+
+
+def _polyblep(phase: np.ndarray, dt: float) -> np.ndarray:
+    """Compute the PolyBLEP residual around phase discontinuities of width dt."""
+    out = np.zeros_like(phase, dtype=np.float64)
+    if dt <= 0.0:
+        return out
+    mask_start = phase < dt
+    if np.any(mask_start):
+        t = phase[mask_start] / dt
+        out[mask_start] = 2.0 * t - t * t - 1.0
+    mask_end = phase > (1.0 - dt)
+    if np.any(mask_end):
+        t = (phase[mask_end] - 1.0) / dt
+        out[mask_end] = t * t + 2.0 * t + 1.0
+    return out
+
+
+def _polyblep_saw_samples(
+    freq_hz: float, n_samples: int, sr: int, phase0: float = 0.0
+) -> np.ndarray:
+    """Generate `n_samples` of a bandlimited PolyBLEP sawtooth wave."""
+    if n_samples <= 0:
+        return np.zeros(0, dtype=np.float64)
+    if freq_hz <= 0.0 or sr <= 0:
+        return np.zeros(n_samples, dtype=np.float64)
+    dt = float(np.clip(freq_hz / float(sr), 0.0, 0.5))
+    phase = (phase0 + np.arange(n_samples, dtype=np.float64) * dt) % 1.0
+    return (2.0 * phase - 1.0) - _polyblep(phase, dt)
+
+
+def polyblep_saw(
+    freq_hz: float, dur_s: float, sr: int, phase0: float = 0.0
+) -> np.ndarray:
+    """Generate a bandlimited PolyBLEP sawtooth wave in [-1, 1]."""
+    n_samples = max(0, int(round(dur_s * sr)))
+    return _polyblep_saw_samples(freq_hz, n_samples, sr, phase0=phase0)
+
+
+def polyblep_pulse(
+    freq_hz: float,
+    dur_s: float,
+    sr: int,
+    duty: float = 0.5,
+    phase0: float = 0.0,
+) -> np.ndarray:
+    """Generate a bandlimited PolyBLEP pulse wave with duty cycle in [0.05, 0.95]."""
+    n_samples = max(0, int(round(dur_s * sr)))
+    if n_samples <= 0:
+        return np.zeros(0, dtype=np.float64)
+    if freq_hz <= 0.0 or sr <= 0:
+        return np.zeros(n_samples, dtype=np.float64)
+    w = float(np.clip(duty, 0.05, 0.95))
+    dt = float(np.clip(freq_hz / float(sr), 0.0, 0.5))
+    phase = (phase0 + np.arange(n_samples, dtype=np.float64) * dt) % 1.0
+    out = np.where(phase < w, 1.0, -1.0)
+    out += _polyblep(phase, dt)
+    out -= _polyblep((phase - w) % 1.0, dt)
+    return out
 
 
 def place_stereo(
@@ -86,13 +146,19 @@ def synth_supersaw(
     sr: int,
     rng: np.random.Generator,
     voices: tuple[float, ...] = (-0.14, -0.06, 0.0, 0.06, 0.14),
+    bandlimited: bool = True,
 ) -> np.ndarray:
     """Synthesize a detuned multi-voice supersaw pad."""
-    t = np.arange(n_samples) / sr
     out = np.zeros(n_samples, dtype=np.float64)
-    for detune in voices:
-        out += saw_wave(freq * (2.0 ** (detune / 12.0)) * t + rng.uniform())
-    return out / len(voices)
+    if bandlimited:
+        for detune in voices:
+            voice_freq = freq * (2.0 ** (detune / 12.0))
+            out += _polyblep_saw_samples(voice_freq, n_samples, sr, phase0=float(rng.uniform()))
+    else:
+        t = np.arange(n_samples) / sr
+        for detune in voices:
+            out += saw_wave(freq * (2.0 ** (detune / 12.0)) * t + rng.uniform())
+    return out / max(1, len(voices))
 
 
 def synth_pluck(
@@ -275,6 +341,106 @@ def lowpass_fn(
         return 1.0 / np.sqrt(1.0 + (freqs / np.maximum(cutoff, 20.0)) ** (2.0 * order))
 
     return _gain
+
+
+def _svf_channel(
+    x: np.ndarray,
+    a1: np.ndarray,
+    a2: np.ndarray,
+    a3: np.ndarray,
+    k: float,
+    mode: str,
+    drive: float,
+    time_varying: bool,
+) -> np.ndarray:
+    """Run ZDF/TPT state-variable filter on a single 1D channel."""
+    n = len(x)
+    out = np.empty(n, dtype=np.float64)
+    ic1 = 0.0
+    ic2 = 0.0
+    xs = x.tolist()
+    if time_varying:
+        a1s = a1.tolist()
+        a2s = a2.tolist()
+        a3s = a3.tolist()
+    else:
+        c1 = float(a1[0])
+        c2 = float(a2[0])
+        c3 = float(a3[0])
+
+    for i in range(n):
+        xn = xs[i]
+        if time_varying:
+            c1 = a1s[i]
+            c2 = a2s[i]
+            c3 = a3s[i]
+        v3 = xn - ic2
+        v1 = c1 * ic1 + c2 * v3
+        v2 = ic2 + c2 * ic1 + c3 * v3
+        v1_fb = math.tanh(drive * v1) / drive if drive > 0.0 else v1
+        ic1 = 2.0 * v1_fb - ic1
+        ic2 = 2.0 * v2 - ic2
+        if mode == "lp":
+            out[i] = v2
+        elif mode == "bp":
+            out[i] = v1_fb
+        else:
+            out[i] = xn - k * v1_fb - v2
+    return out
+
+
+def svf_filter(
+    signal: np.ndarray,
+    sr: int,
+    cutoff_hz: float | np.ndarray,
+    q: float = 0.707,
+    mode: str = "lp",
+    drive: float = 0.0,
+) -> np.ndarray:
+    """Apply a zero-delay-feedback state-variable filter (ZDF/TPT SVF).
+
+    Supports 1D (samples,) or 2D (channels, samples) signals and scalar or
+    per-sample 1D `cutoff_hz` arrays.
+    """
+    if mode not in {"lp", "bp", "hp"}:
+        raise ValueError(f"Unsupported SVF mode {mode!r}; expected 'lp', 'bp', or 'hp'")
+    arr = np.asarray(signal, dtype=np.float64)
+    if arr.ndim not in (1, 2):
+        raise ValueError(f"signal must be 1D or 2D, got shape {arr.shape}")
+    n_samples = arr.shape[-1]
+    if n_samples == 0:
+        return arr.copy()
+
+    q_clamped = float(np.clip(q, 0.5, 12.0))
+    k = 1.0 / q_clamped
+    drive_clamped = max(0.0, float(drive))
+    max_cutoff = 0.45 * float(sr)
+
+    fc_arr = np.asarray(cutoff_hz, dtype=np.float64)
+    if fc_arr.ndim == 0:
+        fc = np.array([float(np.clip(fc_arr, 20.0, max_cutoff))], dtype=np.float64)
+        time_varying = False
+    elif fc_arr.ndim == 1 and fc_arr.shape[0] == n_samples:
+        fc = np.clip(fc_arr, 20.0, max_cutoff)
+        time_varying = True
+    else:
+        raise ValueError(
+            f"cutoff_hz must be a scalar or 1D array of length {n_samples}, got shape {fc_arr.shape}"
+        )
+
+    g = np.tan(np.pi * fc / float(sr))
+    a1 = 1.0 / (1.0 + g * (g + k))
+    a2 = g * a1
+    a3 = g * a2
+
+    if arr.ndim == 1:
+        return _svf_channel(arr, a1, a2, a3, k, mode, drive_clamped, time_varying)
+    return np.stack(
+        [
+            _svf_channel(arr[ch], a1, a2, a3, k, mode, drive_clamped, time_varying)
+            for ch in range(arr.shape[0])
+        ]
+    )
 
 
 def pingpong_delay(

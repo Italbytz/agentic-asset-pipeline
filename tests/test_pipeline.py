@@ -325,6 +325,78 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertTrue(md_p.is_file())
             self.assertIn("drums_kick", md_p.read_text(encoding="utf-8"))
 
+    def test_polyblep_saw_reduces_aliasing_and_is_deterministic(self) -> None:
+        sr = 44100
+        freq = 4000.0
+        dur_s = 0.25
+        poly = dsp_mastering.polyblep_saw(freq, dur_s, sr)
+        poly_repeat = dsp_mastering.polyblep_saw(freq, dur_s, sr)
+        self.assertTrue(np.array_equal(poly, poly_repeat))
+        self.assertTrue(np.all(np.isfinite(poly)))
+        self.assertLessEqual(float(np.max(np.abs(poly))), 1.05)
+
+        n = len(poly)
+        naive = dsp_mastering.saw_wave((np.arange(n, dtype=np.float64) * freq / sr) % 1.0)
+        win = np.hanning(n)
+        freqs = np.fft.rfftfreq(n, 1.0 / sr)
+        alias_mask = (freqs > 20.0) & (freqs < 3500.0)
+
+        poly_alias_energy = float(np.sum(np.abs(np.fft.rfft(poly * win))[alias_mask] ** 2))
+        naive_alias_energy = float(np.sum(np.abs(np.fft.rfft(naive * win))[alias_mask] ** 2))
+        self.assertLess(poly_alias_energy, naive_alias_energy * 0.25)
+
+        rng1 = np.random.default_rng(42)
+        rng2 = np.random.default_rng(42)
+        ss1 = dsp_mastering.synth_supersaw(4000.0, n, sr, rng1, bandlimited=True)
+        ss2 = dsp_mastering.synth_supersaw(4000.0, n, sr, rng2, bandlimited=True)
+        self.assertTrue(np.array_equal(ss1, ss2))
+        ss_naive = dsp_mastering.synth_supersaw(4000.0, n, sr, np.random.default_rng(42), bandlimited=False)
+        self.assertEqual(ss1.shape, (n,))
+        self.assertFalse(np.array_equal(ss1, ss_naive))
+
+    def test_polyblep_pulse_duty_cycles(self) -> None:
+        sr = 44100
+        for duty in (0.25, 0.5):
+            sig = dsp_mastering.polyblep_pulse(1000.0, 0.1, sr, duty=duty)
+            self.assertEqual(sig.shape, (4410,))
+            self.assertTrue(np.all(np.isfinite(sig)))
+            self.assertLessEqual(float(np.max(np.abs(sig))), 1.05)
+        p25 = dsp_mastering.polyblep_pulse(220.0, 0.2, sr, duty=0.25)
+        p50 = dsp_mastering.polyblep_pulse(220.0, 0.2, sr, duty=0.5)
+        self.assertAlmostEqual(float(np.mean(p25)), -0.5, places=1)
+        self.assertAlmostEqual(float(np.mean(p50)), 0.0, places=1)
+
+    def test_svf_filter_modes_sweeps_and_attenuation(self) -> None:
+        sr = 44100
+        n = 4410
+        t = np.arange(n, dtype=np.float64) / sr
+        mono = dsp_mastering.polyblep_saw(220.0, 0.1, sr)
+        stereo = np.stack([mono, mono * 0.8])
+        sweep = np.geomspace(150.0, 6000.0, n)
+
+        for sig in (mono, stereo):
+            for mode in ("lp", "bp", "hp"):
+                for cutoff in (800.0, sweep):
+                    y = dsp_mastering.svf_filter(sig, sr, cutoff, q=8.0, mode=mode, drive=0.5)
+                    self.assertEqual(y.shape, sig.shape)
+                    self.assertTrue(np.all(np.isfinite(y)))
+                    self.assertLess(float(np.max(np.abs(y))), 20.0)
+
+        t_long = np.arange(sr // 2, dtype=np.float64) / sr
+        low_sine = np.sin(2.0 * np.pi * 100.0 * t_long)
+        high_sine = np.sin(2.0 * np.pi * 8000.0 * t_long)
+        low_out = dsp_mastering.svf_filter(low_sine, sr, cutoff_hz=500.0, q=0.707, mode="lp")
+        high_out = dsp_mastering.svf_filter(high_sine, sr, cutoff_hz=500.0, q=0.707, mode="lp")
+        rms_low = float(np.sqrt(np.mean(low_out[len(low_out) // 2 :] ** 2)))
+        rms_high = float(np.sqrt(np.mean(high_out[len(high_out) // 2 :] ** 2)))
+        atten_db = 20.0 * np.log10(rms_low / max(rms_high, 1e-12))
+        self.assertGreater(atten_db, 20.0)
+
+        with self.assertRaises(ValueError):
+            dsp_mastering.svf_filter(mono, sr, 500.0, mode="notch")
+        with self.assertRaises(ValueError):
+            dsp_mastering.svf_filter(mono, sr, np.ones(n - 1))
+
 
 if __name__ == "__main__":
     unittest.main()
