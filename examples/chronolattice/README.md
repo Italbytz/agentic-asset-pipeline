@@ -18,6 +18,7 @@
 
 - PolyBLEP pulse bass and pad without native aliasing
 - 2-operator FM voice with feedback and modulation envelope
+- Chord-centered C-minor lead phrases with controlled passing tones instead of pentatonic-heavy motion
 - Karplus-Strong physical-model arpeggios and bass
 - SVF cutoff automation, waveshaping and tempo-synced LFO modulation
 - Multi-voice stereo chorus
@@ -49,7 +50,7 @@ python3 -m agentic_asset_pipeline.track_spec \
 The checked master measures approximately:
 
 - Duration: 106.667 s
-- Integrated loudness: -12.9 LUFS
+- Integrated loudness: -12.8 LUFS
 - Loudness range: 6.2 LU
 - True peak: -1.1 dBTP
 - DC offset: below 0.0002
