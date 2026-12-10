@@ -64,10 +64,10 @@ Key environment variables:
   - Example:
     ```bash
     render-track tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
-    render-track tracks/vein_map.track.json --out-dir /tmp/out --ogg --midi --logic-midi --dump-resolved
+    render-track tracks/chronolattice.track.json --out-dir /tmp/out --ogg --midi --logic-midi
     ```
-- **`sequences.py`** (CLI: `sequence-gen` – Deterministic exact-algorithm generators):
-  - Lets a composition declare *algorithms* instead of hand-placed notes. Seven generators, one per algorithmic lever (A geometric duality/topological sweep, B order statistics of pairwise deviations, C exhaustive L0 best-subset incumbent trace, D combinatorial Gray codes – SJT/Gosper/bit-reflection, E exact subset-sum null distribution by DP, F incremental sliding-window estimators, G Van der Corput radical inverse/bit reversal), fill the `lead`, `bass`, `arp`, `chords`, `rhythm` and `dsp.*_curve` slots.
+- **`sequences.py`** (CLI: `sequence-gen` – Deterministic Pattern Generators):
+  - Lets a composition declare *deterministic algorithms* instead of hand-placed notes across seven generator families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`) filling the `lead`, `bass`, `arp`, `chords`, `rhythm`, and `dsp.*_curve` slots.
   - **No RNG is ever consulted**: expansion is a pure function of the declaration, so the same spec yields bit-identical events on every machine and every run. Exact computations are bounded by guardrails (e.g. subset-sum support ≤ 20 000, best-subset p ≤ 14, SJT degree ≤ 6) and **raise** rather than silently degrading to Monte-Carlo approximations.
   - `expand_spec()` materialises every declaration into explicit tuples before validation (idempotent), records one provenance row per expansion under `spec["generations"]`, and offers `project_to_chord()` (`follow_chord: true`) to snap generated lead notes onto the nearest pitch class of the active chord.
   - Example declaration:
@@ -81,7 +81,7 @@ Key environment variables:
   - CLI:
     ```bash
     sequence-gen --list
-    sequence-gen tracks/vein_map.track.json --dump-resolved
+    sequence-gen tracks/chronolattice.track.json --dump-resolved
     ```
 - **`harmony.py`** (CLI: `harmony-check` – Music-Theory QA Guardrails):
   - Analyzes a track's lead against an explicit root, scale/mode, and the active chord sequence.
@@ -133,8 +133,6 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 [`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across all five workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
 
-## Full-Stack Composition Showcases
+## Full-Stack Composition Showcase
 
 [`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
-
-[`examples/vein_map/`](examples/vein_map/README.md) is the *generator-first* showcase: a 240-second, 96-bar composition in which **every** note, chord, drum hit and studio automation move is decided by one of the seven exact algorithmic levers (geometric duality, order statistics, L0 best-subset, Gray codes, subset-sum DP, sliding-window estimators, Van der Corput/bit reversal). 28 generator declarations expand into 2 420 concrete events with zero RNG use, pass the strict harmony guardrails by construction (`outside_scale_rate = outside_chord_rate = 0.0`), and render through all pillars — including a FluidSynth re-render of the exported MIDI that proves the spec → MIDI → audio round trip.

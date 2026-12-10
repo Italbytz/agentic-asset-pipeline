@@ -1413,7 +1413,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = resolved.get("generations", [])
         print(f"Resolved {len(rows)} generator expansion(s) -> {resolved_path}")
         for row in rows:
-            print(f"  Lever {row['lever']} · {row['slot']} <- {row['generator']} bars {row['bars']} ({row['events']} events)")
+            print(f"  [{row['family']}] {row['slot']} <- {row['generator']} bars {row['bars']} ({row['events']} events)")
 
     res = render_track_file(args.track, args.out_dir, make_ogg=args.ogg, make_mp3=args.mp3)
     print(f"Rendered {os.path.basename(args.track)} ({res['duration']}s) -> {res['wav']}")

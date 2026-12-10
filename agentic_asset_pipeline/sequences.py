@@ -41,9 +41,9 @@ import math
 from copy import deepcopy
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, List, Sequence, Union
 
-Payload = int | float | list[int]
+Payload = Union[int, float, List[int]]
 Step = tuple[float, Payload, float]
 """``(timeFraction, payload, weight)`` with ``timeFraction`` in ``[0, 1)``."""
 
@@ -613,50 +613,50 @@ def _gen_van_der_corput(params: dict[str, Any], pool: Sequence[int]) -> list[Ste
 
 GENERATORS: dict[str, dict[str, Any]] = {
     "arrangement_sweep": {
-        "lever": "A",
+        "family": "geometry",
         "idea": "projective duality + topological sweep of a line arrangement",
         "payload": "index",
         "fn": _gen_arrangement_sweep,
         "slots": NOTE_SLOTS + ("chords", "curve", "rhythm"),
     },
     "order_stat": {
-        "lever": "B",
-        "idea": "order statistics of the pairwise-deviation multiset (Qn / implicit selection)",
+        "family": "statistics",
+        "idea": "order statistics of pairwise pitch/interval deviations",
         "payload": "scalar",
         "fn": _gen_order_stat,
         "slots": NOTE_SLOTS + ("chords", "curve", "rhythm"),
     },
     "best_subset": {
-        "lever": "C",
-        "idea": "exhaustive L0 best-subset regression, incumbent trace",
+        "family": "combinatorial",
+        "idea": "exhaustive cardinality-constrained subset selection trace",
         "payload": "subset",
         "fn": _gen_best_subset,
         "slots": ("chords", "curve", "rhythm") + NOTE_SLOTS,
     },
     "gray_code": {
-        "lever": "D",
+        "family": "combinatorial",
         "idea": "combinatorial Gray code: SJT adjacent transpositions, Gosper subsets, bit reflection",
         "payload": "subset",
         "fn": _gen_gray_code,
         "slots": ("chords", "curve", "rhythm") + NOTE_SLOTS,
     },
     "partition_dp": {
-        "lever": "E",
-        "idea": "exact subset-sum null distribution by dynamic programming / generating function",
+        "family": "rhythm",
+        "idea": "exact subset-sum distribution by dynamic programming",
         "payload": "scalar",
         "fn": _gen_partition_dp,
         "slots": NOTE_SLOTS + ("chords", "curve", "rhythm"),
     },
     "sliding_window": {
-        "lever": "F",
-        "idea": "incremental sliding-window statistic over an invariant stream",
+        "family": "contour",
+        "idea": "incremental sliding-window envelope over an input stream",
         "payload": "scalar",
         "fn": _gen_sliding_window,
         "slots": ("curve", "rhythm") + NOTE_SLOTS,
     },
     "van_der_corput": {
-        "lever": "G",
-        "idea": "radical-inverse / bit-reversal permutation (cache blocking, FFT reordering)",
+        "family": "quasi_random",
+        "idea": "radical-inverse / bit-reversal quasi-random sequence",
         "payload": "index",
         "fn": _gen_van_der_corput,
         "slots": NOTE_SLOTS + ("chords", "curve", "rhythm"),
@@ -933,7 +933,7 @@ def _provenance(decl: dict[str, Any], slot_path: str, bar0: int, bar1: int, even
     return {
         "slot": slot_path,
         "generator": name,
-        "lever": meta["lever"],
+        "family": meta["family"],
         "idea": meta["idea"],
         "bars": [bar0, bar1],
         "events": events,
@@ -1142,8 +1142,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.list_generators and not args.track:
-        for name, meta in sorted(GENERATORS.items(), key=lambda kv: (kv[1]["lever"], kv[0])):
-            print(f"Lever {meta['lever']} · {name}: {meta['idea']}")
+        for name, meta in sorted(GENERATORS.items(), key=lambda kv: (kv[1]["family"], kv[0])):
+            print(f"[{meta['family']}] {name}: {meta['idea']}")
             print(f"    payload={meta['payload']}  slots={', '.join(meta['slots'])}")
         return 0
     if not args.track:
@@ -1154,7 +1154,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = resolved.get("generations", [])
     print(f"{src.name}: {len(rows)} generator expansion(s)")
     for row in rows:
-        print(f"  Lever {row['lever']} · {row['slot']} <- {row['generator']} bars {row['bars']} ({row['events']} events)")
+        print(f"  [{row['family']}] {row['slot']} <- {row['generator']} bars {row['bars']} ({row['events']} events)")
     if args.dump_resolved:
         target = Path(args.out) if args.out else src.with_name(src.stem + ".resolved.track.json")
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -965,34 +965,6 @@ class TestGodotAssetPipeline(unittest.TestCase):
         tail = int(0.3 * sr)
         self.assertLess(float(np.max(np.abs(damped[:, tail:]))), float(np.max(np.abs(fixed[:, tail:]))))
 
-    def test_vein_map_showcase_is_valid_and_harmonically_clean(self) -> None:
-        track = Path(__file__).resolve().parent.parent / "tracks" / "vein_map.track.json"
-        if not track.is_file():
-            self.skipTest("vein_map.track.json is not bundled")
-        spec = json.loads(track.read_text(encoding="utf-8"))
-        resolved = sequences.expand_spec(spec)
-        self.assertGreaterEqual(len(resolved["generations"]), 20)
-        levers = {row["lever"] for row in resolved["generations"]}
-        self.assertEqual(levers, {"A", "B", "C", "D", "E", "F", "G"})
-        self.assertTrue(all(not sequences.is_generator(e) for e in resolved["patterns"]["rhythm"]))
-
-        validated = track_spec.validate_track_spec(resolved)
-        self.assertEqual(validated["meta"]["bars"], 96)
-        report = harmony.analyze_harmony(spec)
-        self.assertTrue(report["passed"], report["diagnostics"])
-        self.assertEqual(report["metrics"]["outside_scale_rate"], 0.0)
-        self.assertEqual(report["metrics"]["outside_chord_rate"], 0.0)
-        self.assertEqual(report["metrics"]["strong_beat_outside_chord_rate"], 0.0)
-
-        stereo, timeline = track_spec.render_track_spec(spec, sr=8000)
-        self.assertEqual(stereo.shape[0], 2)
-        self.assertTrue(np.all(np.isfinite(stereo)))
-        self.assertLessEqual(float(np.max(np.abs(stereo))), 1.0)
-        self.assertEqual(len(timeline["sections"]), 7)
-        self.assertEqual(len(timeline["chords"]), 20)
-        self.assertGreater(len(timeline["kicks"]), 100)
-        self.assertGreater(len(timeline["automation"]), 8)
-
     def test_sequences_cli_lists_and_dumps(self) -> None:
         self.assertEqual(sequences.main(["--list"]), 0)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1014,7 +986,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertTrue(dumped.is_file())
             data = json.loads(dumped.read_text(encoding="utf-8"))
             self.assertEqual(len(data["generations"]), 1)
-            self.assertEqual(data["generations"][0]["lever"], "G")
+            self.assertEqual(data["generations"][0]["family"], "quasi_random")
         with self.assertRaises(SystemExit):
             sequences.main([])
 
