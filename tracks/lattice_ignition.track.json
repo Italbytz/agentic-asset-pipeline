@@ -23,7 +23,7 @@
     "bass": { "synth": "sub_bass", "warmth": 0.45, "gain": 0.72, "drive": 1.45, "waveshape_mode": "asym_tube" },
     "pad": { "synth": "polyblep_pulse", "gain": 0.30, "chorus_mix": 0.42, "cutoff_hz": 2000.0, "lfo_to_cutoff": 550.0, "lfo_rate_beats": 4.0 },
     "arp": { "enabled": true, "synth": "pluck", "decay": 15.0, "gain": 0.24 },
-    "lead": { "synth": "fm_voice", "ratio": 2.0, "mod_index": 1.6, "mod_env_amount": 2.4, "feedback": 0.34, "cutoff_hz": 4400.0, "q": 1.4, "gain": 0.40 }
+    "lead": { "synth": "fm_voice", "ratio": 1.0, "mod_index": 0.7, "mod_env_amount": 1.2, "mod_decay_s": 0.14, "feedback": 0.20, "cutoff_hz": 2100.0, "q": 1.2, "filter_env_hz": 900.0, "gain": 0.42 }
   },
   "sections": [
     { "name": "I · PULSE", "start_bar": 0, "end_bar": 8, "drums": "breakbeat", "pad": "polyblep_pulse", "lead_bright": 0.85 },
