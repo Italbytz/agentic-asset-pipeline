@@ -13,4 +13,4 @@
 | `pad` | `polyblep_pulse` | `Synthesizer -> Pad -> Analog Waves` | `Synthesizer -> Pad -> Analog Poly Ensemble` |
 | `pad` | `supersaw` | `Synthesizer -> Pad -> Analog Poly Ensemble` | `Synthesizer -> Pad -> Analog Waves` |
 | `arp` | `-` | `Synthesizer -> Plucked -> Drop Saw Pluck` | `Synthesizer -> Plucked -> Future Rave Pluck` |
-| `lead` | `-` | `Synthesizer -> Lead -> Saturn Lead` | `Synthesizer -> Lead -> Big Wave Lead` |
+| `lead` | `-` | `Synthesizer -> Brass -> The Final Lead` | `Synthesizer -> Brass -> Bright Synth Brass` |

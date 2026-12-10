@@ -19,43 +19,300 @@
     }
   },
   "instruments": {
-    "drums": { "style": "breakbeat" },
-    "bass": { "synth": "sub_bass", "warmth": 0.45, "gain": 0.72, "drive": 1.45, "waveshape_mode": "asym_tube" },
-    "pad": { "synth": "polyblep_pulse", "gain": 0.30, "chorus_mix": 0.42, "cutoff_hz": 2000.0, "lfo_to_cutoff": 550.0, "lfo_rate_beats": 4.0 },
-    "arp": { "enabled": true, "synth": "pluck", "decay": 15.0, "gain": 0.24 },
-    "lead": { "synth": "fm_voice", "ratio": 1.0, "mod_index": 0.7, "mod_env_amount": 1.2, "mod_decay_s": 0.14, "feedback": 0.20, "cutoff_hz": 2100.0, "q": 1.2, "filter_env_hz": 900.0, "gain": 0.42 }
+    "drums": {
+      "style": "breakbeat"
+    },
+    "bass": {
+      "synth": "sub_bass",
+      "warmth": 0.45,
+      "gain": 0.72,
+      "drive": 1.45,
+      "waveshape_mode": "asym_tube"
+    },
+    "pad": {
+      "synth": "polyblep_pulse",
+      "gain": 0.3,
+      "chorus_mix": 0.42,
+      "cutoff_hz": 2000.0,
+      "lfo_to_cutoff": 550.0,
+      "lfo_rate_beats": 4.0
+    },
+    "arp": {
+      "enabled": true,
+      "synth": "pluck",
+      "decay": 15.0,
+      "gain": 0.24
+    },
+    "lead": {
+      "synth": "analog_lead",
+      "gain": 0.46,
+      "voices": 3,
+      "detune_cents": 16.0,
+      "duty": 0.5,
+      "pulse_mix": 0.8,
+      "sub_level": 0.22,
+      "sub_octave": 1,
+      "amp_attack_s": 0.012,
+      "amp_decay_s": 0.12,
+      "amp_sustain": 0.78,
+      "amp_release_s": 0.12,
+      "cutoff_hz": 2800.0,
+      "q": 0.9,
+      "filter_env_hz": 4200.0,
+      "filter_decay_s": 0.14,
+      "filter_sustain": 0.35,
+      "bus_filter": false,
+      "chorus_mix": 0.18,
+      "chorus_voices": 3,
+      "drive": 4.0,
+      "waveshape_mode": "soft_tanh",
+      "presence_hz": 2400.0,
+      "presence_gain": 3.0,
+      "presence_q": 1.1
+    }
   },
   "sections": [
-    { "name": "I · PULSE", "start_bar": 0, "end_bar": 8, "drums": "breakbeat", "pad": "polyblep_pulse", "lead_bright": 0.85 },
-    { "name": "II · IGNITION", "start_bar": 8, "end_bar": 16, "drums": "four_on_the_floor", "open_hat": true, "pad": "supersaw", "lead": "fm_voice", "lead_bright": 1.15 }
+    {
+      "name": "I \u00b7 PULSE",
+      "start_bar": 0,
+      "end_bar": 8,
+      "drums": "breakbeat",
+      "pad": "polyblep_pulse",
+      "lead": "analog_lead",
+      "lead_gain": 0.88
+    },
+    {
+      "name": "II \u00b7 IGNITION",
+      "start_bar": 8,
+      "end_bar": 16,
+      "drums": "four_on_the_floor",
+      "open_hat": true,
+      "pad": "supersaw",
+      "lead": "analog_lead",
+      "lead_gain": 1.0
+    }
   ],
-  "fx": { "impacts": [8], "risers": [7], "breath_bars": [7] },
+  "fx": {
+    "impacts": [
+      8
+    ],
+    "risers": [
+      7
+    ],
+    "breath_bars": [
+      7
+    ]
+  },
   "patterns": {
     "chords": [
-      [[50, 53, 57, 62], 38, 0, 2],
-      [[46, 53, 58, 62], 34, 2, 4],
-      [[48, 55, 60, 64], 36, 4, 6],
-      [[45, 52, 57, 60], 33, 6, 8],
-      [[50, 53, 57, 62], 38, 8, 10],
-      [[46, 53, 58, 62], 34, 10, 12],
-      [[53, 57, 60, 65], 41, 12, 14],
-      [[48, 55, 60, 64], 36, 14, 15],
-      [[45, 52, 57, 60], 33, 15, 16]
+      [
+        [
+          50,
+          53,
+          57,
+          62
+        ],
+        38,
+        0,
+        2
+      ],
+      [
+        [
+          46,
+          53,
+          58,
+          62
+        ],
+        34,
+        2,
+        4
+      ],
+      [
+        [
+          48,
+          55,
+          60,
+          64
+        ],
+        36,
+        4,
+        6
+      ],
+      [
+        [
+          45,
+          52,
+          57,
+          60
+        ],
+        33,
+        6,
+        8
+      ],
+      [
+        [
+          50,
+          53,
+          57,
+          62
+        ],
+        38,
+        8,
+        10
+      ],
+      [
+        [
+          46,
+          53,
+          58,
+          62
+        ],
+        34,
+        10,
+        12
+      ],
+      [
+        [
+          53,
+          57,
+          60,
+          65
+        ],
+        41,
+        12,
+        14
+      ],
+      [
+        [
+          48,
+          55,
+          60,
+          64
+        ],
+        36,
+        14,
+        15
+      ],
+      [
+        [
+          45,
+          52,
+          57,
+          60
+        ],
+        33,
+        15,
+        16
+      ]
     ],
     "bass_pattern": [
-      [0.0, 0, 0.45, 1.0], [0.5, 0, 0.35, 0.72], [1.0, 0, 0.45, 0.90], [1.5, 12, 0.35, 0.78],
-      [2.0, 0, 0.45, 1.0], [2.5, 7, 0.35, 0.82], [3.0, 0, 0.45, 0.90], [3.5, 12, 0.35, 0.78]
+      [
+        0.0,
+        0,
+        0.45,
+        1.0
+      ],
+      [
+        0.5,
+        0,
+        0.35,
+        0.72
+      ],
+      [
+        1.0,
+        0,
+        0.45,
+        0.9
+      ],
+      [
+        1.5,
+        12,
+        0.35,
+        0.78
+      ],
+      [
+        2.0,
+        0,
+        0.45,
+        1.0
+      ],
+      [
+        2.5,
+        7,
+        0.35,
+        0.82
+      ],
+      [
+        3.0,
+        0,
+        0.45,
+        0.9
+      ],
+      [
+        3.5,
+        12,
+        0.35,
+        0.78
+      ]
     ],
     "arp_step_beats": 0.25,
     "rhythm": [
-      { "gen": "van_der_corput", "bars": [0, 16], "bits": 4, "grid": 0.25, "voices": ["rim", "hat_closed", "rim", "hat_open"], "gain": 0.42 }
+      {
+        "gen": "van_der_corput",
+        "bars": [
+          0,
+          16
+        ],
+        "bits": 4,
+        "grid": 0.25,
+        "voices": [
+          "rim",
+          "hat_closed",
+          "rim",
+          "hat_open"
+        ],
+        "gain": 0.42
+      }
     ],
     "lead": [
-      { "gen": "arrangement_sweep", "bars": [4, 16], "pitches": [62, 65, 69, 70, 72, 74, 77], "degree": 6, "dur": 0.75, "gain": 0.88, "grid": 0.5, "follow_chord": true }
+      {
+        "gen": "arrangement_sweep",
+        "bars": [
+          4,
+          16
+        ],
+        "pitches": [
+          62,
+          65,
+          69,
+          70,
+          72,
+          74,
+          77
+        ],
+        "degree": 6,
+        "dur": 0.75,
+        "gain": 0.88,
+        "grid": 0.5,
+        "follow_chord": true
+      }
     ]
   },
   "dsp": {
-    "sidechain_depth_curve": [[0.0, 0.25], [8.0, 0.62], [16.0, 0.58]],
+    "sidechain_depth_curve": [
+      [
+        0.0,
+        0.25
+      ],
+      [
+        8.0,
+        0.62
+      ],
+      [
+        16.0,
+        0.58
+      ]
+    ],
     "sidechain_release": 9.0,
     "delay_beats": 0.75,
     "delay_fb": 0.36,
@@ -66,6 +323,6 @@
     "mid_side_mono_hz": 125.0,
     "mid_side_width": 1.28,
     "drive": 1.42,
-    "peak": 0.90
+    "peak": 0.9
   }
 }
