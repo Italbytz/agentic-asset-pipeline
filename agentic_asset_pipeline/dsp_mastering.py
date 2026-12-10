@@ -750,16 +750,32 @@ def stereo_chorus(
     return (1.0 - mix_c) * stereo_in + mix_c * wet
 
 
+def _per_tap_value(value: float | np.ndarray | None, sample_index: int) -> float | None:
+    """Resolve a possibly time-automated scalar parameter at `sample_index`."""
+    if value is None:
+        return None
+    if np.isscalar(value):
+        return float(value)
+    arr = np.asarray(value, dtype=np.float64)
+    if arr.size == 0:
+        return None
+    return float(arr[min(int(arr.size) - 1, max(0, int(sample_index)))])
+
+
 def pingpong_delay(
     stereo: np.ndarray,
     sr: int,
     delay_s: float = 0.375,
-    fb: float = 0.38,
+    fb: float | np.ndarray = 0.38,
     taps: int = 5,
-    damp_hz: float | None = None,
-    hp_hz: float | None = None,
+    damp_hz: float | np.ndarray | None = None,
+    hp_hz: float | np.ndarray | None = None,
 ) -> np.ndarray:
-    """Apply an alternating left/right ping-pong delay with optional feedback damping."""
+    """Apply an alternating left/right ping-pong delay with optional feedback damping.
+
+    `fb`, `damp_hz` and `hp_hz` accept a per-sample array (same length as the signal) for
+    time-automated feedback and tone; each tap then uses the value at its arrival sample.
+    """
     out = stereo.copy()
     n = stereo.shape[1]
     d = int(delay_s * sr)
@@ -770,11 +786,14 @@ def pingpong_delay(
         shift = k * d
         if shift >= n:
             break
-        if damp_hz is not None:
-            tap_sig = _one_pole_lp(tap_sig, sr, damp_hz)
-        if hp_hz is not None:
-            tap_sig = _one_pole_hp(tap_sig, sr, hp_hz)
-        tap_sig = tap_sig * fb
+        damp = _per_tap_value(damp_hz, shift)
+        hp = _per_tap_value(hp_hz, shift)
+        fb_k = _per_tap_value(fb, shift)
+        if damp is not None:
+            tap_sig = _one_pole_lp(tap_sig, sr, damp)
+        if hp is not None:
+            tap_sig = _one_pole_hp(tap_sig, sr, hp)
+        tap_sig = tap_sig * (0.0 if fb_k is None else fb_k)
         out[k % 2, shift:] += tap_sig[: n - shift]
     return out
 
@@ -782,16 +801,20 @@ def pingpong_delay(
 def sidechain_duck(
     times: np.ndarray,
     kick_times: list[float],
-    depth: float = 0.65,
-    release_rate: float = 9.0,
+    depth: float | np.ndarray = 0.65,
+    release_rate: float | np.ndarray = 9.0,
 ) -> np.ndarray:
-    """Compute a sample-level sidechain ducking envelope from kick timestamps."""
+    """Compute a sample-level sidechain ducking envelope from kick timestamps.
+
+    `depth` and `release_rate` may be per-sample arrays of the same length as `times`, which
+    makes the ducking ratio and recovery time automatable across the arrangement.
+    """
     if not kick_times:
         return np.ones_like(times)
     kicks = np.array(sorted(kick_times))
     ki = np.searchsorted(kicks, times, side="right") - 1
     age = np.where(ki >= 0, times - kicks[np.maximum(ki, 0)], 10.0)
-    return 1.0 - depth * np.exp(-age * release_rate)
+    return 1.0 - np.asarray(depth, dtype=np.float64) * np.exp(-age * np.asarray(release_rate, dtype=np.float64))
 
 
 def fft_convolve(x: np.ndarray, ir: np.ndarray) -> np.ndarray:
@@ -823,19 +846,39 @@ def make_stereo_reverb_ir(
 
 def master_limit(
     stereo: np.ndarray,
-    drive: float = 1.5,
-    peak: float = 0.89,
+    drive: float | np.ndarray = 1.5,
+    peak: float | np.ndarray = 0.89,
     sr: int = SR_DEFAULT,
 ) -> np.ndarray:
-    """Remove DC offset, apply warm tanh soft-clipping, and normalize to target peak."""
+    """Remove DC offset, apply warm tanh soft-clipping, and normalize to target peak.
+
+    `drive` and `peak` accept a per-sample array of the signal length, which lets a
+    composition automate saturation amount and ceiling across the arrangement.
+    """
     arr = np.asarray(stereo, dtype=np.float64)
     if arr.ndim != 2 or arr.shape[0] != 2:
         raise ValueError(f"stereo must have shape (2, samples), got {arr.shape}")
     centered = arr - np.mean(arr, axis=1, keepdims=True)
     blocked = np.stack([_one_pole_hp(centered[ch], sr, 10.0) for ch in range(2)])
     normed = blocked / (np.max(np.abs(blocked)) + 1e-9)
-    warm = np.tanh(normed * drive) / np.tanh(drive)
-    return warm * (peak / (np.max(np.abs(warm)) + 1e-9))
+    drive_arr = np.asarray(drive, dtype=np.float64)
+    if drive_arr.ndim == 0:
+        drive_vec = np.full(normed.shape[1], float(drive_arr))
+    else:
+        if drive_arr.size != normed.shape[1]:
+            raise ValueError(
+                f"drive array must have {normed.shape[1]} samples for this signal, got {drive_arr.size}"
+            )
+        drive_vec = np.clip(drive_arr.reshape(-1), 1e-3, 12.0)
+    warm = np.tanh(normed * drive_vec) / np.tanh(drive_vec)
+    peak_arr = np.asarray(peak, dtype=np.float64)
+    if peak_arr.ndim == 0:
+        return warm * (float(peak_arr) / (np.max(np.abs(warm)) + 1e-9))
+    if peak_arr.size != normed.shape[1]:
+        raise ValueError(
+            f"peak array must have {normed.shape[1]} samples for this signal, got {peak_arr.size}"
+        )
+    return warm * np.clip(peak_arr.reshape(-1), 0.05, 1.0)
 
 
 def repair_loop_seam(stereo: np.ndarray, sr: int, fade_ms: float = 10.0) -> np.ndarray:
@@ -861,14 +904,20 @@ def mid_side_shape(
     stereo: np.ndarray,
     sr: int,
     mono_below_hz: float = 130.0,
-    side_width: float = 1.25,
+    side_width: float | np.ndarray = 1.25,
 ) -> np.ndarray:
-    """Center low frequencies in mono while widening upper stereo side energy."""
+    """Center low frequencies in mono while widening upper stereo side energy.
+
+    `side_width` accepts a per-sample array of the signal length for automated stereo width.
+    """
     mid = 0.5 * (stereo[0] + stereo[1])
     side = 0.5 * (stereo[0] - stereo[1])
     freqs = np.fft.rfftfreq(len(side), 1.0 / sr)
     hp_mask = (freqs >= mono_below_hz).astype(np.float64)
-    side_hp = np.fft.irfft(np.fft.rfft(side) * hp_mask, n=len(side)) * side_width
+    width = np.asarray(side_width, dtype=np.float64)
+    if width.ndim != 0 and width.size != len(side):
+        raise ValueError(f"side_width array must have {len(side)} samples, got {width.size}")
+    side_hp = np.fft.irfft(np.fft.rfft(side) * hp_mask, n=len(side)) * width
     return np.stack([mid + side_hp, mid - side_hp])
 
 

@@ -22,6 +22,7 @@ import numpy as np
 from . import dsp_mastering as dsp
 from . import midi_master
 from .dependencies import find_executable, require_executable
+from .sequences import SequenceError, chord_segments, expand_spec
 
 DRUM_STYLES = {
     "none",
@@ -36,6 +37,14 @@ BASS_SYNTHS = {"none", "sub_pad", "sub_bass", "karplus_strong", "pluck", "polybl
 PAD_SYNTHS = {"none", "supersaw", "drawbar_organ", "polyblep_pulse"}
 ARP_SYNTHS = {"pluck", "karplus_strong"}
 LEAD_SYNTHS = {"none", "fm_lead", "fm_voice", "karplus_strong", "pluck", "polyblep_pulse"}
+RHYTHM_VOICES = {"kick", "snare", "rim", "hat_closed", "hat_open"}
+SECTION_OVERRIDES = {
+    "drums": DRUM_STYLES,
+    "bass": BASS_SYNTHS,
+    "pad": PAD_SYNTHS,
+    "arp": ARP_SYNTHS,
+    "lead": LEAD_SYNTHS,
+}
 
 
 class TrackSpecError(ValueError):
@@ -97,12 +106,15 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
     chord_entries = patterns.get("chords")
     if not isinstance(chord_entries, list) or not chord_entries:
         raise TrackSpecError("patterns.chords must be a non-empty array")
-    if len(chord_entries) > bars:
+    explicit_form = any(isinstance(entry, list) and len(entry) >= 3 for entry in chord_entries)
+    if not explicit_form and len(chord_entries) > bars:
         raise TrackSpecError("patterns.chords cannot contain more entries than meta.bars")
     for index, entry in enumerate(chord_entries):
-        if not isinstance(entry, list) or len(entry) != 2:
-            raise TrackSpecError(f"patterns.chords[{index}] must be [notes, bassRoot]")
-        notes, root = entry
+        if not isinstance(entry, list) or len(entry) not in (2, 4, 5):
+            raise TrackSpecError(
+                f"patterns.chords[{index}] must be [notes, bassRoot] or [notes, bassRoot, startBar, endBar, gain?]"
+            )
+        notes, root = entry[0], entry[1]
         if not isinstance(notes, list) or not notes:
             raise TrackSpecError(f"patterns.chords[{index}][0] must be a non-empty note array")
         for note_index, note in enumerate(notes):
@@ -112,6 +124,88 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 )
         if isinstance(root, bool) or not isinstance(root, int) or not 0 <= root <= 127:
             raise TrackSpecError(f"patterns.chords[{index}][1] must be a MIDI note from 0 to 127")
+        if len(entry) >= 3:
+            for field_index, field in enumerate(("startBar", "endBar")):
+                value = entry[2 + field_index]
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= bars:
+                    raise TrackSpecError(
+                        f"patterns.chords[{index}][{2 + field_index}] ({field}) must be a bar index in [0, {bars}]"
+                    )
+            if entry[2] >= entry[3]:
+                raise TrackSpecError(f"patterns.chords[{index}] requires startBar < endBar")
+            if len(entry) == 5:
+                _expect_number(entry[4], f"patterns.chords[{index}][4]", minimum=0.0)
+    if explicit_form:
+        try:
+            chord_segments(spec)
+        except (SequenceError, KeyError, TypeError, ValueError) as exc:
+            raise TrackSpecError(str(exc)) from exc
+
+    for role, field, choices in (
+        ("pad", "pad", PAD_SYNTHS),
+        ("arp", "arp", ARP_SYNTHS),
+        ("lead", "lead", LEAD_SYNTHS),
+    ):
+        for index, section in enumerate(sections):
+            if field not in section:
+                continue
+            value = section[field]
+            if value not in choices:
+                raise TrackSpecError(
+                    f"sections[{index}].{field} must be one of {sorted(choices)}, got {value!r}"
+                )
+
+    rhythm_events = patterns.get("rhythm")
+    if rhythm_events is not None:
+        if not isinstance(rhythm_events, list):
+            raise TrackSpecError("patterns.rhythm must be an array")
+        for index, event in enumerate(rhythm_events):
+            if not isinstance(event, list) or len(event) != 5:
+                raise TrackSpecError(
+                    f"patterns.rhythm[{index}] must be [bar, beatInBar, voice, gain, pan]"
+                )
+            bar_value = event[0]
+            if isinstance(bar_value, bool) or not isinstance(bar_value, int) or not 0 <= bar_value < bars:
+                raise TrackSpecError(f"patterns.rhythm[{index}][0] must select an existing bar")
+            _expect_number(event[1], f"patterns.rhythm[{index}][1]", minimum=0.0)
+            if event[1] >= 4.0:
+                raise TrackSpecError(f"patterns.rhythm[{index}][1] must be < 4")
+            if event[2] not in RHYTHM_VOICES:
+                raise TrackSpecError(
+                    f"patterns.rhythm[{index}][2] must be one of {sorted(RHYTHM_VOICES)}, got {event[2]!r}"
+                )
+            _expect_number(event[3], f"patterns.rhythm[{index}][3]", minimum=0.0)
+            _expect_number(event[4], f"patterns.rhythm[{index}][4]", minimum=-1.0)
+            if event[4] > 1.0:
+                raise TrackSpecError(f"patterns.rhythm[{index}][4] must be <= 1.0")
+
+    for pattern_key in ("bass_pattern", "arp_pattern"):
+        events = patterns.get(pattern_key)
+        if events is None:
+            continue
+        if not isinstance(events, list):
+            raise TrackSpecError(f"patterns.{pattern_key} must be an array")
+        for index, event in enumerate(events):
+            if not isinstance(event, list) or len(event) not in (4, 5):
+                raise TrackSpecError(
+                    f"patterns.{pattern_key}[{index}] must be "
+                    "[beatInBar, semitoneOffset, durationBeats, gain] or "
+                    "[bar, beatInBar, semitoneOffset, durationBeats, gain]"
+                )
+            offset = 1 if len(event) == 5 else 0
+            if offset:
+                bar_value = event[0]
+                if isinstance(bar_value, bool) or not isinstance(bar_value, int) or not 0 <= bar_value < bars:
+                    raise TrackSpecError(f"patterns.{pattern_key}[{index}][0] must select an existing bar")
+            _expect_number(event[offset], f"patterns.{pattern_key}[{index}][{offset}]", minimum=0.0)
+            if event[offset] >= 4.0:
+                raise TrackSpecError(f"patterns.{pattern_key}[{index}][{offset}] must be < 4")
+            if isinstance(event[offset + 1], bool) or not isinstance(event[offset + 1], int):
+                raise TrackSpecError(
+                    f"patterns.{pattern_key}[{index}][{offset + 1}] must be a semitone offset"
+                )
+            _expect_number(event[offset + 2], f"patterns.{pattern_key}[{index}][{offset + 2}]", minimum=0.01)
+            _expect_number(event[offset + 3], f"patterns.{pattern_key}[{index}][{offset + 3}]", minimum=0.0)
 
     for index, section in enumerate(sections):
         if not isinstance(section, dict):
@@ -269,8 +363,14 @@ def _build_drums(
     rng: np.random.Generator,
     sections: list[dict[str, Any]],
     fx_cfg: dict[str, Any],
+    rhythm_events: list[Any] | None = None,
 ) -> tuple[list[float], list[float]]:
-    """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times)."""
+    """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times).
+
+    Besides the named groove styles, an explicit ``patterns.rhythm`` list may place
+    individual voices (typically produced by a permutation generator). Rhythm events are
+    additive: they layer on top of whatever groove the section declares.
+    """
     kick = dsp.synth_kick(sr, rng)
     snare = dsp.synth_snare(sr, rng)
     rim = dsp.synth_rimshot(sr, rng)
@@ -280,6 +380,11 @@ def _build_drums(
     breath_bars = set(int(b) for b in fx_cfg.get("breath_bars", []))
     snare_roll_bars = set(int(b) for b in fx_cfg.get("snare_rolls", []))
     final_kick_bars = set(int(b) for b in fx_cfg.get("final_kicks", []))
+
+    rhythm_by_bar: dict[int, list[tuple[str, float, float, float]]] = {}
+    for event in rhythm_events or []:
+        bar_i, beat, voice, gain, pan = event
+        rhythm_by_bar.setdefault(int(bar_i), []).append((str(voice), float(beat), float(gain), float(pan)))
 
     kicks_all: list[float] = []
     kicks_rel: list[float] = []
@@ -306,6 +411,15 @@ def _build_drums(
             event_rel = bar_rel + beat * beat_sec
             event_abs = rep_offset_sec + event_rel
             dsp.place_stereo(drums, voices[voice], event_abs, sr, gain=gain, pan=pan)
+            if voice == "kick":
+                kicks_all.append(event_abs)
+                kicks_rel.append(event_rel)
+
+        for event in rhythm_by_bar.get(bar, ()):
+            voice, beat, gain, pan = event
+            event_rel = bar_rel + float(beat) * beat_sec
+            event_abs = rep_offset_sec + event_rel
+            dsp.place_stereo(drums, voices[voice], event_abs, sr, gain=float(gain), pan=float(pan))
             if voice == "kick":
                 kicks_all.append(event_abs)
                 kicks_rel.append(event_rel)
@@ -374,8 +488,75 @@ def _apply_instrument_dsp(
     return bus
 
 
+def _pattern_for_bar(events: list[Any], bar: int) -> list[tuple[float, int, float, float]]:
+    """Normalise a bass/arp event list to the events sounding in `bar`.
+
+    Both forms are accepted: the legacy 4-tuple ``[beatInBar, semi, durBeats, gain]`` (a
+    groove repeated in every bar) and the bar-specific 5-tuple ``[bar, beatInBar, semi,
+    durBeats, gain]`` that a generator emits, which lets a pattern evolve across the
+    arrangement instead of looping unchanged.
+    """
+    out: list[tuple[float, int, float, float]] = []
+    for event in events:
+        if len(event) == 5:
+            if int(event[0]) != bar:
+                continue
+            out.append((float(event[1]), int(event[2]), float(event[3]), float(event[4])))
+        else:
+            out.append((float(event[0]), int(event[1]), float(event[2]), float(event[3])))
+    return out
+
+
+def _resolve_synth(section: dict[str, Any], field: str, fallback: str) -> str:
+    """Per-section synth override, falling back to the instrument-level default."""
+    value = section.get(field, fallback)
+    return value if value in SECTION_OVERRIDES[field] else fallback
+
+
+def _curve_value(points: list[Any], t: float, default: float) -> float:
+    """Piecewise-linear interpolation over ``[[fraction, value], ...]`` automation points."""
+    if not points:
+        return default
+    xs = [float(p[0]) for p in points]
+    ys = [float(p[1]) for p in points]
+    if t <= xs[0]:
+        return ys[0]
+    if t >= xs[-1]:
+        return ys[-1]
+    for i in range(1, len(xs)):
+        if t <= xs[i]:
+            span = xs[i] - xs[i - 1]
+            if span <= 0.0:
+                return ys[i]
+            return ys[i - 1] + (ys[i] - ys[i - 1]) * (t - xs[i - 1]) / span
+    return ys[-1]
+
+
+def _automation_array(points: list[Any] | None, n: int, t_norm: np.ndarray, default: float, lo: float, hi: float) -> np.ndarray | None:
+    """Sample an automation curve at every frame, or return None when no curve is declared.
+
+    Points are piecewise-linearly interpolated (vectorised) and held flat outside the
+    declared range, so a curve may start or end anywhere inside ``[0, 1]``.
+    """
+    if not points:
+        return None
+    xs = np.array([float(p[0]) for p in points], dtype=np.float64)
+    ys = np.array([float(p[1]) for p in points], dtype=np.float64)
+    if xs.size == 1:
+        return np.full(n, float(np.clip(ys[0], lo, hi)), dtype=np.float64)
+    order = np.argsort(xs, kind="stable")
+    xs, ys = xs[order], ys[order]
+    return np.clip(np.interp(t_norm, xs, ys), lo, hi)
+
+
 def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[np.ndarray, dict[str, Any]]:
-    """Render a parsed `*.track.json` specification into `(stereo_audio, timeline_dict)`."""
+    """Render a parsed `*.track.json` specification into `(stereo_audio, timeline_dict)`.
+
+    Generator declarations inside event lists and automation curves are expanded first, so
+    every downstream stage (validation, harmony QA, synthesis, MIDI export) sees the same
+    explicit event form and the same deterministic result.
+    """
+    spec = expand_spec(spec)
     validate_track_spec(spec)
     meta = spec["meta"]
     bpm = float(meta["bpm"])
@@ -394,8 +575,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     sections = spec.get("sections", [])
     fx_cfg = spec.get("fx", {})
 
-    chords = patterns["chords"]
-    bars_per_chord = max(1, bars // len(chords))
+    segments = chord_segments(spec)
 
     drums = np.zeros((2, n_total), dtype=np.float64)
     bass = np.zeros((2, n_total), dtype=np.float64)
@@ -425,12 +605,17 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         "bass_pattern",
         [[i * 0.5, 12 if i % 4 == 3 else 0, 0.45, 1.0] for i in range(8)],
     )
+    arp_steps = patterns.get("arp_pattern")
     arp_step_beats = float(patterns.get("arp_step_beats", 0.25))
     lead_notes = patterns.get("lead", [])
+    rhythm_events = patterns.get("rhythm", [])
 
     sec_defaults = {
         "drums": drum_style,
         "bass": bass_synth,
+        "pad": pad_synth,
+        "arp": arp_synth,
+        "lead": lead_synth,
         "bass_gain": 1.0,
         "arp_gain": 1.0 if arp_enabled else 0.0,
         "pad_gain": 1.0,
@@ -446,7 +631,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         rng = np.random.default_rng(seed)
         rep_off = rep * loop_dur
         k_all, k_rel = _build_drums(
-            drums, drum_style, bars, beat_sec, rep_off, sr, rng, sections, fx_cfg
+            drums, drum_style, bars, beat_sec, rep_off, sr, rng, sections, fx_cfg, rhythm_events
         )
         kick_times_all.extend(k_all)
         if rep == reps - 1:
@@ -464,15 +649,17 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                 dsp.place_stereo(fx, riser, rep_off + int(b) * 4.0 * beat_sec, sr, gain=0.32)
 
         # Chords, Pad, Bass, Arp
-        for ci, chord_entry in enumerate(chords):
-            chord_notes, bass_root = chord_entry[0], int(chord_entry[1])
-            bar0 = ci * bars_per_chord
+        for seg_index, segment in enumerate(segments):
+            chord_notes, bass_root = segment["notes"], int(segment["root"])
+            bar0, bar_last = segment["start_bar"], segment["end_bar"] - 1
+            bars_per_chord = bar_last - bar0 + 1
             sec_c = _section_for_bar(bar0, sections, sec_defaults)
+            cur_pad_synth = _resolve_synth(sec_c, "pad", pad_synth)
             c_start = rep_off + bar0 * 4.0 * beat_sec
             c_dur = bars_per_chord * 4.0 * beat_sec
-            sec_pad_g = float(sec_c.get("pad_gain", 1.0))
+            sec_pad_g = float(sec_c.get("pad_gain", 1.0)) * float(segment.get("gain", 1.0))
 
-            if pad_synth == "supersaw" and sec_pad_g > 0.0:
+            if cur_pad_synth == "supersaw" and sec_pad_g > 0.0:
                 span_s = c_dur + (1.2 if not is_loop else 0.0)
                 n_c = max(2, int(span_s * sr))
                 c_l = np.zeros(n_c, dtype=np.float64)
@@ -488,7 +675,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                 )
                 norm = 1.0 / max(1, len(chord_notes))
                 dsp.place_stereo(pad, np.stack([c_l * env, c_r * env]) * norm, c_start, sr, gain=pad_gain * sec_pad_g)
-            elif pad_synth == "polyblep_pulse" and sec_pad_g > 0.0:
+            elif cur_pad_synth == "polyblep_pulse" and sec_pad_g > 0.0:
                 span_s = c_dur + (1.2 if not is_loop else 0.0)
                 n_c = max(2, int(span_s * sr))
                 dur_exact = n_c / sr
@@ -511,7 +698,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                 )
                 norm = 1.0 / max(1, len(chord_notes))
                 dsp.place_stereo(pad, np.stack([c_l * env, c_r * env]) * norm, c_start, sr, gain=pad_gain * sec_pad_g)
-            elif pad_synth == "drawbar_organ" and sec_pad_g > 0.0:
+            elif cur_pad_synth == "drawbar_organ" and sec_pad_g > 0.0:
                 for b_idx in range(bars_per_chord):
                     b_start = c_start + b_idx * 4.0 * beat_sec
                     for m in chord_notes:
@@ -542,7 +729,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                         sig = dsp.synth_sub_bass(dsp.midi_hz(bass_root), 3.95 * beat_sec, sr, warmth=0.05, release_s=0.3)
                         dsp.place_stereo(bass, sig, b_start, sr, gain=bass_gain * cur_bass_g * 1.35)
                     else:
-                        for off_b, semi, dur_b, rel_g in bass_steps:
+                        for off_b, semi, dur_b, rel_g in _pattern_for_bar(bass_steps, cur_bar):
                             f = dsp.midi_hz(bass_root + int(semi))
                             dur_s = float(dur_b) * beat_sec
                             if cur_bass == "karplus_strong":
@@ -567,16 +754,29 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                             )
 
                 cur_arp_g = float(sec_b.get("arp_gain", 1.0 if arp_enabled else 0.0))
-                if cur_arp_g > 0.0:
-                    seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [
-                        chord_notes[-1] + 12
-                    ]
-                    n_steps = int(round(4.0 / arp_step_beats))
-                    for k in range(n_steps):
-                        at = b_start + k * arp_step_beats * beat_sec
-                        f = dsp.midi_hz(seq[k % len(seq)] + 12)
-                        dur_s = arp_step_beats * beat_sec * 0.85
-                        if arp_synth == "karplus_strong":
+                cur_arp_synth = _resolve_synth(sec_b, "arp", arp_synth)
+                if cur_arp_g > 0.0 and cur_arp_synth != "none":
+                    if arp_steps:
+                        arp_events = arp_steps
+                    else:
+                        seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [
+                            chord_notes[-1] + 12
+                        ]
+                        n_steps = int(round(4.0 / arp_step_beats))
+                        arp_events = [
+                            [
+                                round(k * arp_step_beats, 4),
+                                int(seq[k % len(seq)] + 12 - chord_notes[0]),
+                                round(arp_step_beats * 0.85, 4),
+                                round(1.1 if k % 4 == 0 else 0.78, 4),
+                            ]
+                            for k in range(n_steps)
+                        ]
+                    for k, (off_b, semi, dur_b, rel_g) in enumerate(_pattern_for_bar(arp_events, cur_bar)):
+                        at = b_start + float(off_b) * beat_sec
+                        f = dsp.midi_hz(min(chord_notes) + int(semi))
+                        dur_s = float(dur_b) * beat_sec
+                        if cur_arp_synth == "karplus_strong":
                             sig = dsp.synth_karplus_strong(
                                 f,
                                 dur_s,
@@ -593,7 +793,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                             sig,
                             at,
                             sr,
-                            gain=arp_gain * cur_arp_g * (1.1 if k % 4 == 0 else 0.78),
+                            gain=arp_gain * cur_arp_g * float(rel_g),
                             pan=0.34 * np.sin(k * 0.55),
                         )
 
@@ -601,11 +801,14 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         if lead_synth and lead_synth != "none":
             for idx, (bar_i, bt_in_bar, midi_note, dur_b) in enumerate(lead_notes):
                 sec_l = _section_for_bar(int(bar_i), sections, sec_defaults)
+                cur_lead_synth = _resolve_synth(sec_l, "lead", lead_synth)
+                if cur_lead_synth == "none":
+                    continue
                 lt_rel = (float(bar_i) * 4.0 + float(bt_in_bar)) * beat_sec
                 lt_abs = rep_off + lt_rel
                 f = dsp.midi_hz(float(midi_note))
                 dur_s = float(dur_b) * beat_sec
-                if lead_synth == "karplus_strong":
+                if cur_lead_synth == "karplus_strong":
                     sig = dsp.synth_karplus_strong(
                         f,
                         dur_s * 0.95,
@@ -615,9 +818,9 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                         brightness=float(lead_cfg.get("brightness", 0.58)),
                         strike_mix=float(lead_cfg.get("strike_mix", 0.45)),
                     )
-                elif lead_synth == "pluck":
+                elif cur_lead_synth == "pluck":
                     sig = dsp.synth_pluck(f, dur_s * 0.9, sr, duty=0.35, decay=9.0)
-                elif lead_synth == "polyblep_pulse":
+                elif cur_lead_synth == "polyblep_pulse":
                     raw = dsp.polyblep_pulse(f, dur_s * 0.9, sr, duty=float(lead_cfg.get("duty", 0.4)))
                     env = dsp.adsr_envelope(
                         len(raw),
@@ -628,7 +831,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                         release_s=float(lead_cfg.get("amp_release_s", 0.08)),
                     )
                     sig = raw * env
-                elif lead_synth == "fm_voice":
+                elif cur_lead_synth == "fm_voice":
                     sig = dsp.synth_fm_voice(
                         f,
                         dur_s * 0.9,
@@ -663,8 +866,12 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
     arp = _apply_instrument_dsp(arp, arp_cfg, sr, bpm, dsp_rng)
     lead = _apply_instrument_dsp(lead, lead_cfg, sr, bpm, dsp_rng)
 
-    # Optional STFT filter sweep on pad (and optional arp filter sweep)
-    cut_points = dsp_cfg.get("pad_cutoff_points")
+    # Optional STFT filter sweep on pad (and optional arp filter sweep).
+    # `*_cutoff_curve` entries (which may come from generators) are merged with the
+    # static `*_cutoff_points` so both can be declared side by side.
+    cut_points = list(dsp_cfg.get("pad_cutoff_points") or [])
+    cut_points += list(dsp_cfg.get("pad_cutoff_curve") or [])
+    cut_points.sort(key=lambda p: float(p[0]))
     if cut_points and np.any(pad):
         pts = [
             (float(rep * loop_dur + float(p[0]) * loop_dur), float(p[1]))
@@ -674,7 +881,9 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         lpf = dsp.lowpass_fn(pts, order=2.0)
         pad = np.stack([dsp.stft_filter(pad[ch], sr, lpf) for ch in range(2)])
 
-    arp_cut_points = dsp_cfg.get("arp_cutoff_points")
+    arp_cut_points = list(dsp_cfg.get("arp_cutoff_points") or [])
+    arp_cut_points += list(dsp_cfg.get("arp_cutoff_curve") or [])
+    arp_cut_points.sort(key=lambda p: float(p[0]))
     if arp_cut_points and np.any(arp):
         pts_a = [
             (float(rep * loop_dur + float(p[0]) * loop_dur), float(p[1]))
@@ -685,24 +894,55 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         arp = np.stack([dsp.stft_filter(arp[ch], sr, lpf_a) for ch in range(2)])
 
     times = np.arange(n_total) / sr
+    # Normalised position inside one loop repetition, per sample: automation curves are
+    # declared on [0, 1] of the arrangement and repeat with the loop when loop = true.
+    t_frac = (np.arange(n_total) % n_loop) / n_loop
+
+    def _auto(key: str, default: float, lo: float, hi: float) -> np.ndarray | float:
+        curve = dsp_cfg.get(key)
+        sampled = _automation_array(curve, n_total, t_frac, default, lo, hi)
+        return default if sampled is None else sampled
+
+    for bus_key, bus_name in (
+        ("pad_gain_curve", "pad"),
+        ("arp_gain_curve", "arp"),
+        ("lead_gain_curve", "lead"),
+        ("bass_gain_curve", "bass"),
+    ):
+        if dsp_cfg.get(bus_key):
+            scaled = _automation_array(dsp_cfg[bus_key], n_total, t_frac, 1.0, 0.0, 2.0)
+            if scaled is not None:
+                if bus_name == "pad":
+                    pad = pad * scaled
+                elif bus_name == "arp":
+                    arp = arp * scaled
+                elif bus_name == "lead":
+                    lead = lead * scaled
+                else:
+                    bass = bass * scaled
+
     duck = dsp.sidechain_duck(
         times,
         kick_times_all,
-        depth=float(dsp_cfg.get("sidechain_depth", 0.55)),
-        release_rate=float(dsp_cfg.get("sidechain_release", 9.0)),
+        depth=_auto("sidechain_depth_curve", float(dsp_cfg.get("sidechain_depth", 0.55)), 0.0, 0.95),
+        release_rate=_auto("sidechain_release_curve", float(dsp_cfg.get("sidechain_release", 9.0)), 0.5, 60.0),
     )
 
     delay_beats = float(dsp_cfg.get("delay_beats", 0.75))
-    delay_fb = float(dsp_cfg.get("delay_fb", 0.36))
-    if delay_beats > 0.0 and delay_fb > 0.0:
+    delay_fb_default = float(dsp_cfg.get("delay_fb", 0.36))
+    delay_fb = _auto("delay_fb_curve", delay_fb_default, 0.0, 0.92)
+    if delay_beats > 0.0 and (delay_fb_default > 0.0 or dsp_cfg.get("delay_fb_curve")):
         delay_damp_hz = dsp_cfg.get("delay_damp_hz")
         delay_hp_hz = dsp_cfg.get("delay_hp_hz")
+        damp_auto = _auto("delay_damp_curve", float(delay_damp_hz) if delay_damp_hz is not None else 0.0, 0.0, 0.45 * sr)
         lead = dsp.pingpong_delay(
             lead,
             sr,
             delay_s=beat_sec * delay_beats,
             fb=delay_fb,
-            damp_hz=float(delay_damp_hz) if delay_damp_hz is not None else None,
+            damp_hz=(float(delay_damp_hz) if delay_damp_hz is not None else None)
+            if not dsp_cfg.get("delay_damp_curve")
+            else damp_auto,
             hp_hz=float(delay_hp_hz) if delay_hp_hz is not None else None,
         )
 
@@ -714,7 +954,10 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         rt60=float(dsp_cfg.get("reverb_rt60", 1.8)),
     )
     send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08 + fx * 0.4
-    verb = np.stack([dsp.fft_convolve(send[ch], ir[ch]) for ch in range(2)]) * float(dsp_cfg.get("reverb_mix", 0.45))
+    verb = np.stack([dsp.fft_convolve(send[ch], ir[ch]) for ch in range(2)]) * _auto(
+        "reverb_mix_curve", float(dsp_cfg.get("reverb_mix", 0.45)), 0.0, 1.0
+    )
+
 
     mix_all = drums + fx + verb + (pad + arp + bass) * duck + lead
     out_raw = mix_all[:, n_loop : n_loop * 2] if is_loop else mix_all
@@ -727,16 +970,23 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         fade_env *= np.clip((loop_dur - t_out) / 0.25, 0.0, 1.0)
         out_raw = out_raw * fade_env
 
+    n_out = out_raw.shape[1]
+    t_out_frac = (np.arange(n_out) % n_loop) / n_loop if n_loop else np.zeros(n_out)
+
+    def _auto_out(key: str, default: float, lo: float, hi: float) -> np.ndarray | float:
+        sampled = _automation_array(dsp_cfg.get(key), n_out, t_out_frac, default, lo, hi)
+        return default if sampled is None else sampled
+
     shaped = dsp.mid_side_shape(
         out_raw,
         sr,
         mono_below_hz=float(dsp_cfg.get("mid_side_mono_hz", 130.0)),
-        side_width=float(dsp_cfg.get("mid_side_width", 1.25)),
+        side_width=_auto_out("mid_side_width_curve", float(dsp_cfg.get("mid_side_width", 1.25)), 0.0, 2.5),
     )
     loop_stereo = dsp.master_limit(
         shaped,
-        drive=float(dsp_cfg.get("drive", 1.32)),
-        peak=float(dsp_cfg.get("peak", 0.90)),
+        drive=_auto_out("drive_curve", float(dsp_cfg.get("drive", 1.32)), 1.0, 6.0),
+        peak=_auto_out("peak_curve", float(dsp_cfg.get("peak", 0.90)), 0.05, 1.0),
         sr=sr,
     )
     if is_loop:
@@ -764,7 +1014,22 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
         "loop": is_loop,
         "loop_duration": round(loop_dur, 4),
         "sections": section_markers,
+        "chords": [
+            {
+                "notes": segment["notes"],
+                "root": segment["root"],
+                "start": round(float(segment["start_bar"]) * 4.0 * beat_sec, 4),
+                "end": round(float(segment["end_bar"]) * 4.0 * beat_sec, 4),
+            }
+            for segment in segments
+        ],
         "fx": fx_markers,
+        "automation": {
+            key: dsp_cfg[key]
+            for key in sorted(dsp_cfg)
+            if key.endswith("_curve") and dsp_cfg[key]
+        },
+        "generations": spec.get("generations", []),
         "kicks": kick_times_loop,
         "lead": lead_events,
         "bands": bands,
@@ -842,7 +1107,7 @@ def export_track_midi(
     into `bass_sub`. Set `per_track_drum_kits=True` for a Logic-Pro-only MIDI where
     each drum track carries a distinct GM Drum Kit Program Change (not FluidSynth-safe).
     """
-    spec = validate_track_spec(json.loads(Path(track_json).read_text(encoding="utf-8")))
+    spec = validate_track_spec(expand_spec(json.loads(Path(track_json).read_text(encoding="utf-8"))))
     meta = spec["meta"]
     bpm = float(meta["bpm"])
     bars = int(meta["bars"])
@@ -855,24 +1120,33 @@ def export_track_midi(
     sections = spec.get("sections", [])
     fx_cfg = spec.get("fx", {})
 
-    chords = patterns["chords"]
-    bars_per_chord = max(1, bars // len(chords))
+    segments = chord_segments(spec)
     drum_style = inst.get("drums", {}).get("style", "four_on_the_floor")
     bass_synth = inst.get("bass", {}).get("synth", "sub_bass")
     pad_synth = inst.get("pad", {}).get("synth", "supersaw")
     pad_skank = bool(inst.get("pad", {}).get("skank", False))
     arp_enabled = bool(inst.get("arp", {}).get("enabled", True))
+    arp_steps = patterns.get("arp_pattern")
     arp_step_beats = float(patterns.get("arp_step_beats", 0.25))
     bass_steps = patterns.get(
         "bass_pattern",
         [[i * 0.5, 12 if i % 4 == 3 else 0, 0.45, 1.0] for i in range(8)],
     )
     lead_notes = patterns.get("lead", [])
+    rhythm_events = patterns.get("rhythm", [])
 
-    # Use GM programs < 96 so Logic Pro maps every track to a Software Instrument
-    bass_prog = 33 if bass_synth == "karplus_strong" else 39
-    pad_prog = 16 if pad_synth == "drawbar_organ" else 89
-    lead_prog = 12 if inst.get("lead", {}).get("synth") == "karplus_strong" else 80
+    # GM programs per synth family; kept < 96 where possible so Logic Pro maps every track
+    # to a Software Instrument, and switched with program changes at section boundaries
+    # whenever a section overrides the instrument-level synth.
+    bass_programs = {"sub_pad": 38, "sub_bass": 39, "karplus_strong": 33, "pluck": 42, "polyblep_pulse": 39}
+    pad_programs = {"supersaw": 89, "drawbar_organ": 16, "polyblep_pulse": 90}
+    arp_programs = {"pluck": 81, "karplus_strong": 12}
+    lead_programs = {"fm_lead": 80, "fm_voice": 81, "karplus_strong": 12, "pluck": 84, "polyblep_pulse": 80}
+    lead_synth = inst.get("lead", {}).get("synth", "fm_lead")
+    bass_prog = bass_programs.get(bass_synth, 39)
+    pad_prog = pad_programs.get(pad_synth, 89)
+    arp_prog = arp_programs.get(inst.get("arp", {}).get("synth", "pluck"), 81)
+    lead_prog = lead_programs.get(inst.get("lead", {}).get("synth", "fm_lead"), 80)
     drum_kit = 24 if drum_style in ("one_drop", "breakbeat") else 25
 
     if split_drums:
@@ -888,7 +1162,7 @@ def export_track_midi(
             "bass_sub": [(0, bytes([0xC5, 38]))],
             "bass": [(0, bytes([0xC1, bass_prog]))],
             "pad": [(0, bytes([0xC2, pad_prog]))],
-            "arp": [(0, bytes([0xC3, 81]))],
+            "arp": [(0, bytes([0xC3, arp_prog]))],
             "lead": [(0, bytes([0xC4, lead_prog]))],
         }
     else:
@@ -896,7 +1170,7 @@ def export_track_midi(
             "drums": [(0, bytes([0xC9, drum_kit]))],
             "bass": [(0, bytes([0xC1, bass_prog]))],
             "pad": [(0, bytes([0xC2, pad_prog]))],
-            "arp": [(0, bytes([0xC3, 81]))],
+            "arp": [(0, bytes([0xC3, arp_prog]))],
             "lead": [(0, bytes([0xC4, lead_prog]))],
         }
 
@@ -918,9 +1192,33 @@ def export_track_midi(
         tracks[target].append((start_t, bytes([0x90 | ch, p, v])))
         tracks[target].append((start_t + max(1, dur_t), bytes([0x80 | ch, p, 0])))
 
+    def add_program(tname: str, ch: int, tick: int, prog: int, emitted: dict[str, int]) -> None:
+        """Emit a Program Change at `tick` when the synth family actually changed."""
+        if emitted.get(tname) == prog:
+            return
+        emitted[tname] = prog
+        tracks[tname].append((tick, bytes([0xC0 | ch, max(0, min(127, int(prog)))])))
+
+    # Programs already emitted on channel at tick 0; add_program only fires on a change.
+    programs: dict[str, int] = {
+        "bass": bass_prog,
+        "pad": pad_prog,
+        "arp": arp_prog,
+        "lead": lead_prog,
+    }
+    program_tables = {
+        "bass": bass_programs,
+        "pad": pad_programs,
+        "arp": arp_programs,
+        "lead": lead_programs,
+    }
+
     sec_defaults = {
         "drums": drum_style,
         "bass": bass_synth,
+        "pad": pad_synth,
+        "arp": inst.get("arp", {}).get("synth", "pluck"),
+        "lead": inst.get("lead", {}).get("synth", "fm_lead"),
         "bass_gain": 1.0,
         "arp_gain": 1.0 if arp_enabled else 0.0,
         "pad_gain": 1.0,
@@ -971,36 +1269,51 @@ def export_track_midi(
                 voice_pitch[voice],
                 max(1, min(127, int(round(gain * 127)))),
             )
+        for rb, beat, voice, gain, _pan in rhythm_events:
+            if int(rb) != bar:
+                continue
+            add_note(
+                "drums",
+                9,
+                b0 + int(round(float(beat) * tpqn)),
+                voice_duration[voice],
+                voice_pitch[voice],
+                max(1, min(127, int(round(float(gain) * 127)))),
+            )
 
-    for ci, chord_entry in enumerate(chords):
-        chord_notes, bass_root = chord_entry[0], int(chord_entry[1])
-        bar0 = ci * bars_per_chord
+    for segment in segments:
+        chord_notes, bass_root = segment["notes"], int(segment["root"])
+        bar0, bar_last = segment["start_bar"], segment["end_bar"] - 1
+        bars_per_chord = bar_last - bar0 + 1
         t0 = bar0 * bar_ticks
         sec_c = _section_for_bar(bar0, sections, sec_defaults)
-        if float(sec_c.get("pad_gain", 1.0)) > 0.0:
-            if pad_skank:
+        cur_pad_synth = _resolve_synth(sec_c, "pad", pad_synth)
+        pad_channel = 2
+        if float(sec_c.get("pad_gain", 1.0)) > 0.0 and cur_pad_synth != "none":
+            add_program("pad", pad_channel, t0, program_tables["pad"].get(cur_pad_synth, 89), programs)
+            if pad_skank and cur_pad_synth == "drawbar_organ":
                 for b_idx in range(bars_per_chord):
                     for bt in range(4):
                         sk_t = t0 + b_idx * bar_ticks + bt * tpqn + tpqn // 2
                         for m in chord_notes:
-                            add_note("pad", 2, sk_t, int(0.28 * tpqn), m, 76)
+                            add_note("pad", pad_channel, sk_t, int(0.28 * tpqn), m, 76)
             else:
                 dur_chord = bars_per_chord * bar_ticks - 20
                 for m in chord_notes:
                     add_note(
                         "pad",
-                        2,
+                        pad_channel,
                         t0,
                         dur_chord,
                         m,
-                        int(round(74 * min(1.0, float(sec_c.get("pad_gain", 1.0))))),
+                        int(round(74 * min(1.0, float(sec_c.get("pad_gain", 1.0)) * float(segment.get("gain", 1.0))))),
                     )
 
         for b_idx in range(bars_per_chord):
             cur_bar = bar0 + b_idx
             sec_b = _section_for_bar(cur_bar, sections, sec_defaults)
             b_start = cur_bar * bar_ticks
-            cur_bass = sec_b.get("bass", bass_synth)
+            cur_bass = _resolve_synth(sec_b, "bass", bass_synth)
             cur_bass_g = float(sec_b.get("bass_gain", 1.0))
             if cur_bass and cur_bass != "none" and cur_bass_g > 0.0:
                 if cur_bass == "sub_pad":
@@ -1008,7 +1321,8 @@ def export_track_midi(
                     sub_ch = 5 if split_drums else 1
                     add_note(sub_track, sub_ch, b_start, bar_ticks - 20, bass_root, 88)
                 else:
-                    for off_b, semi, dur_b, rel_g in bass_steps:
+                    add_program("bass", 1, b_start, program_tables["bass"].get(cur_bass, 39), programs)
+                    for off_b, semi, dur_b, rel_g in _pattern_for_bar(bass_steps, cur_bar):
                         add_note(
                             "bass",
                             1,
@@ -1019,18 +1333,38 @@ def export_track_midi(
                         )
 
             cur_arp_g = float(sec_b.get("arp_gain", 1.0 if arp_enabled else 0.0))
-            if cur_arp_g > 0.0:
-                seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [chord_notes[-1] + 12]
-                n_steps = int(round(4.0 / arp_step_beats))
-                step_t = int(round(arp_step_beats * tpqn))
-                for k in range(n_steps):
-                    vel = int(round((92 if k % 4 == 0 else 68) * min(1.0, cur_arp_g)))
-                    add_note("arp", 3, b_start + k * step_t, max(10, step_t - 20), seq[k % len(seq)] + 12, vel)
+            cur_arp_synth = _resolve_synth(sec_b, "arp", sec_defaults["arp"])
+            if cur_arp_g > 0.0 and cur_arp_synth != "none":
+                add_program("arp", 3, b_start, program_tables["arp"].get(cur_arp_synth, 81), programs)
+                if arp_steps:
+                    for off_b, semi, dur_b, rel_g in _pattern_for_bar(arp_steps, cur_bar):
+                        add_note(
+                            "arp",
+                            3,
+                            b_start + int(round(float(off_b) * tpqn)),
+                            max(10, int(round(float(dur_b) * tpqn)) - 20),
+                            min(chord_notes) + int(semi),
+                            int(round(84 * min(1.0, cur_arp_g) * float(rel_g))),
+                        )
+                else:
+                    seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [chord_notes[-1] + 12]
+                    n_steps = int(round(4.0 / arp_step_beats))
+                    step_t = int(round(arp_step_beats * tpqn))
+                    for k in range(n_steps):
+                        vel = int(round((92 if k % 4 == 0 else 68) * min(1.0, cur_arp_g)))
+                        add_note("arp", 3, b_start + k * step_t, max(10, step_t - 20), seq[k % len(seq)] + 12, vel)
 
+    last_lead_bar = -1
     for bar_i, bt_in_bar, midi_note, dur_b in lead_notes:
         sec_l = _section_for_bar(int(bar_i), sections, sec_defaults)
+        cur_lead_synth = _resolve_synth(sec_l, "lead", lead_synth)
+        if cur_lead_synth == "none":
+            continue
         tl = int(round((float(bar_i) * 4.0 + float(bt_in_bar)) * tpqn))
         dl = int(round(float(dur_b) * tpqn)) - 20
+        if int(bar_i) != last_lead_bar:
+            add_program("lead", 4, int(bar_i) * bar_ticks, program_tables["lead"].get(cur_lead_synth, 80), programs)
+            last_lead_bar = int(bar_i)
         add_note(
             "lead",
             4,
@@ -1039,7 +1373,6 @@ def export_track_midi(
             int(midi_note),
             max(1, int(round(106 * min(1.0, float(sec_l.get("lead_gain", 1.0)))))),
         )
-
     # Keep only non-empty tracks (drop unused bass_sub/drums_fx if a track has none)
     def _has_notes(evs: list[tuple[int, bytes]]) -> bool:
         return any((msg[0] & 0xF0) == 0x90 for _, msg in evs)
@@ -1064,7 +1397,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mp3", action="store_true", help="Also encode .mp3 via ffmpeg")
     parser.add_argument("--midi", action="store_true", help="Also export Format-1 Multi-Track MIDI")
     parser.add_argument("--logic-midi", action="store_true", help="Also export Logic-Pro-only *_logic.mid with per-track drum kits")
+    parser.add_argument(
+        "--dump-resolved",
+        action="store_true",
+        help="Write the generator-expanded spec next to the outputs for inspection and diffing",
+    )
     args = parser.parse_args(argv)
+
+    if args.dump_resolved:
+        src = Path(args.track)
+        resolved = expand_spec(json.loads(src.read_text(encoding="utf-8")))
+        Path(args.out_dir).mkdir(parents=True, exist_ok=True)
+        resolved_path = Path(args.out_dir) / (src.stem.replace(".track", "") + ".resolved.track.json")
+        resolved_path.write_text(json.dumps(resolved, indent=2), encoding="utf-8")
+        rows = resolved.get("generations", [])
+        print(f"Resolved {len(rows)} generator expansion(s) -> {resolved_path}")
+        for row in rows:
+            print(f"  Lever {row['lever']} · {row['slot']} <- {row['generator']} bars {row['bars']} ({row['events']} events)")
 
     res = render_track_file(args.track, args.out_dir, make_ogg=args.ogg, make_mp3=args.mp3)
     print(f"Rendered {os.path.basename(args.track)} ({res['duration']}s) -> {res['wav']}")

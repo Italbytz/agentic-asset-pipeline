@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
+
+from .sequences import chord_for_bar, chord_segments, expand_spec
 
 NOTE_CLASS_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 ROOT_ALIASES = {
@@ -61,10 +63,8 @@ def _fraction(part: int, total: int) -> float:
     return round(part / total, 4) if total else 0.0
 
 
-def _chord_for_bar(spec: dict[str, Any], bar: int) -> list[int]:
-    chords = spec["patterns"]["chords"]
-    bars_per_chord = max(1, int(spec["meta"]["bars"]) // len(chords))
-    return chords[min(len(chords) - 1, bar // bars_per_chord)][0]
+def _chord_for_bar(segments: Sequence[dict[str, Any]], bar: int) -> list[int]:
+    return chord_for_bar(segments, bar)["notes"]
 
 
 def _harmony_config(spec: dict[str, Any]) -> dict[str, Any] | None:
@@ -90,7 +90,12 @@ def _harmony_config(spec: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
-    """Analyze lead melody against a declared scale and the active chord per bar."""
+    """Analyze lead melody against a declared scale and the active chord per bar.
+
+    Generator declarations are expanded first, so a melody written by an exact algorithm is
+    judged against the same explicit events the renderer hears.
+    """
+    spec = expand_spec(spec)
     config = _harmony_config(spec)
     if config is None:
         return {
@@ -103,6 +108,7 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
     root = _root_note_class(config["root"])
     scale_pcs = {(root + interval) % 12 for interval in SCALES[config["scale"]]}
     lead = spec.get("patterns", {}).get("lead", [])
+    segments = chord_segments(spec)
     pitch_classes = {index: 0 for index in range(12)}
     outside_scale: list[dict[str, Any]] = []
     outside_chord: list[dict[str, Any]] = []
@@ -117,7 +123,7 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
         bar, beat, pitch, _duration = event
         pitch = int(pitch)
         pc = pitch % 12
-        chord_pcs = {note % 12 for note in _chord_for_bar(spec, int(bar))}
+        chord_pcs = {note % 12 for note in _chord_for_bar(segments, int(bar))}
         is_scale = pc in scale_pcs
         is_chord = pc in chord_pcs
         pitch_classes[pc] += 1

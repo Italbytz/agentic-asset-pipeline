@@ -154,11 +154,43 @@ def _pick_verified(candidates: list[str], catalog: dict[str, Any]) -> str:
     return candidates[0]
 
 
+PATCH_BY_SYNTH: dict[str, dict[str, tuple[list[str], list[str]]]] = {
+    "bass": {
+        "karplus_strong": (["Bass -> Solid Soul Electric Bass"], ["Bass -> Punchy Bottom"]),
+        "pluck": (["Bass -> Plucked String Bass"], ["Synthesizer -> Bass -> Big Saw Bass"]),
+        "polyblep_pulse": (["Synthesizer -> Bass -> Big Saw Bass"], ["Synthesizer -> Bass -> Deep Sub Bass"]),
+        "sub_bass": (["Synthesizer -> Bass -> Deep Sub Bass"], ["Synthesizer -> Bass -> Full Sub"]),
+        "sub_pad": (["Synthesizer -> Bass -> Deep Sub Bass"], ["Synthesizer -> Bass -> Full Sub"]),
+    },
+    "pad": {
+        "drawbar_organ": (["Keyboard -> Organ -> Bebop Organ"], ["Keyboard -> Organ -> Cheap Organ"]),
+        "supersaw": (["Synthesizer -> Pad -> Analog Poly Ensemble"], ["Synthesizer -> Pad -> Analog Waves"]),
+        "polyblep_pulse": (["Synthesizer -> Pad -> Analog Waves"], ["Synthesizer -> Pad -> Analog Poly Ensemble"]),
+    },
+    "arp": {
+        "karplus_strong": (["Synthesizer -> Plucked -> Future Rave Pluck"], ["Mallet -> Marimba"]),
+        "pluck": (["Synthesizer -> Plucked -> Drop Saw Pluck"], ["Synthesizer -> Plucked -> Future Rave Pluck"]),
+    },
+    "lead": {
+        "karplus_strong": (["Mallet -> Marimba"], ["Synthesizer -> Pad -> Steel Dreams"]),
+        "pluck": (["Synthesizer -> Plucked -> Drop Saw Pluck"], ["Mallet -> Vibraphone"]),
+        "polyblep_pulse": (["Synthesizer -> Lead -> Saturn Lead"], ["Synthesizer -> Lead -> Big Wave Lead"]),
+        "fm_voice": (["Synthesizer -> Lead -> Saturn Lead"], ["Synthesizer -> Lead -> Big Wave Lead"]),
+        "fm_lead": (["Synthesizer -> Lead -> Big Wave Lead"], ["Synthesizer -> Lead -> Saturn Lead"]),
+    },
+}
+
+
 def suggest_logic_mapping(
     track_json: str | Path,
     catalog: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
-    """Map each MIDI track of a `*.track.json` to verified Logic Pro patches."""
+    """Map each MIDI track of a `*.track.json` to verified Logic Pro patches.
+
+    Per-section synth overrides are honoured: a track whose instrument family changes
+    mid-arrangement gets one row per family, so the Logic session can follow the same
+    program changes the MIDI export emits.
+    """
     cat = catalog if catalog is not None else load_patch_catalog()
     spec = json.loads(Path(track_json).read_text(encoding="utf-8"))
     inst = spec.get("instruments", {})
@@ -169,9 +201,15 @@ def suggest_logic_mapping(
     bass_synth = inst.get("bass", {}).get("synth", "sub_bass")
     pad_synth = inst.get("pad", {}).get("synth", "supersaw")
     arp_enabled = bool(inst.get("arp", {}).get("enabled", True))
+    arp_synth = inst.get("arp", {}).get("synth", "pluck")
     lead_synth = inst.get("lead", {}).get("synth", "fm_lead")
 
-    is_dub = drum_style == "one_drop" or pad_synth == "drawbar_organ"
+    pad_families = {pad_synth} | {str(sec["pad"]) for sec in sections if sec.get("pad")}
+    is_dub = (
+        drum_style == "one_drop"
+        or "drawbar_organ" in pad_families
+        or any(sec.get("drums") == "one_drop" for sec in sections)
+    )
     has_sub_pad = any(s.get("bass") == "sub_pad" for s in sections)
     has_impacts = bool(fx_cfg.get("impacts"))
 
@@ -223,57 +261,40 @@ def suggest_logic_mapping(
             "alt": _pick_verified(["Synthesizer -> Bass -> Full Sub"], cat),
         })
 
-    if bass_synth == "karplus_strong":
-        rows.append({
-            "track": "bass",
-            "patch": _pick_verified(["Bass -> Solid Soul Electric Bass"], cat),
-            "alt": _pick_verified(["Bass -> Punchy Bottom"], cat),
-        })
-    elif is_dub:
-        rows.append({
-            "track": "bass",
-            "patch": _pick_verified(["Synthesizer -> Bass -> Deep Sub Bass"], cat),
-            "alt": _pick_verified(["Bass -> Solid Soul Electric Bass"], cat),
-        })
-    else:
-        rows.append({
-            "track": "bass",
-            "patch": _pick_verified(["Synthesizer -> Bass -> Big Saw Bass"], cat),
-            "alt": _pick_verified(["Synthesizer -> Bass -> Deep Sub Bass"], cat),
-        })
+    def synth_families(role: str, default: str) -> list[str]:
+        """Distinct synth families this role actually uses, instrument level first."""
+        families = [default]
+        for section in sections:
+            value = section.get(role)
+            if value and value != "none" and value not in families:
+                families.append(value)
+        return families
 
-    if pad_synth == "drawbar_organ":
-        rows.append({
-            "track": "pad",
-            "patch": _pick_verified(["Keyboard -> Organ -> Bebop Organ"], cat),
-            "alt": _pick_verified(["Keyboard -> Organ -> Cheap Organ"], cat),
-        })
-    else:
-        rows.append({
-            "track": "pad",
-            "patch": _pick_verified(["Synthesizer -> Pad -> Analog Poly Ensemble"], cat),
-            "alt": _pick_verified(["Synthesizer -> Pad -> Analog Waves"], cat),
-        })
+    def emit_role_rows(role: str, track: str, default: str, dub_fallback: str | None = None) -> None:
+        if default == "none":
+            return
+        families = synth_families(role, default)
+        if role == "bass" and is_dub and dub_fallback:
+            families = [dub_fallback if f == default else f for f in families]
+        for family in families:
+            table = PATCH_BY_SYNTH[role]
+            if family not in table:
+                continue
+            primary, alt = table[family]
+            row = {
+                "track": track,
+                "synth": family if len(families) > 1 else "-",
+                "patch": _pick_verified(primary, cat),
+                "alt": _pick_verified(alt, cat),
+            }
+            if row not in rows:
+                rows.append(row)
 
+    emit_role_rows("bass", "bass", bass_synth, dub_fallback="sub_bass" if is_dub else None)
+    emit_role_rows("pad", "pad", pad_synth)
     if arp_enabled:
-        rows.append({
-            "track": "arp",
-            "patch": _pick_verified(["Synthesizer -> Plucked -> Drop Saw Pluck"], cat),
-            "alt": _pick_verified(["Synthesizer -> Plucked -> Future Rave Pluck"], cat),
-        })
-
-    if lead_synth == "karplus_strong":
-        rows.append({
-            "track": "lead",
-            "patch": _pick_verified(["Mallet -> Marimba"], cat),
-            "alt": _pick_verified(["Synthesizer -> Pad -> Steel Dreams"], cat),
-        })
-    else:
-        rows.append({
-            "track": "lead",
-            "patch": _pick_verified(["Synthesizer -> Lead -> Big Wave Lead"], cat),
-            "alt": _pick_verified(["Synthesizer -> Lead -> Saturn Lead"], cat),
-        })
+        emit_role_rows("arp", "arp", arp_synth)
+    emit_role_rows("lead", "lead", lead_synth)
     return rows
 
 
@@ -296,11 +317,13 @@ def write_logic_mapping(
         f"- **Source:** `{src.name}` ({meta.get('bpm')} BPM, {meta.get('bars')} bars)",
         f"- **Style:** {meta.get('style', '-')}",
         "",
-        "| MIDI Track | Recommended Logic Pro Patch (Verified) | Alternative |",
-        "|---|---|---|",
+        "| MIDI Track | Synth family | Recommended Logic Pro Patch (Verified) | Alternative |",
+        "|---|---|---|---|",
     ]
     for r in rows:
-        lines.append(f"| `{r['track']}` | `{r['patch']}` | `{r['alt']}` |")
+        lines.append(
+            f"| `{r['track']}` | `{r.get('synth', '-')}` | `{r['patch']}` | `{r['alt']}` |"
+        )
     lines.append("")
     target.write_text("\n".join(lines), encoding="utf-8")
     return target
