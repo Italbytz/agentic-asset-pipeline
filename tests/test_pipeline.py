@@ -505,6 +505,74 @@ class TestGodotAssetPipeline(unittest.TestCase):
         damped_tail_rms = float(np.sqrt(np.mean(damped[:, tail_start:] ** 2)))
         self.assertLess(damped_tail_rms, undamped_tail_rms * 0.35)
 
+    def test_synth_fm_voice_and_feedback(self) -> None:
+        sr = 44100
+        dur_s = 0.4
+        n = int(round(dur_s * sr))
+        v0 = dsp_mastering.synth_fm_voice(220.0, dur_s, sr, feedback=0.0)
+        v_fb = dsp_mastering.synth_fm_voice(220.0, dur_s, sr, feedback=0.4)
+        self.assertEqual(v0.shape, (n,))
+        self.assertEqual(v_fb.shape, (n,))
+        self.assertTrue(np.all(np.isfinite(v0)))
+        self.assertTrue(np.all(np.isfinite(v_fb)))
+        self.assertLessEqual(float(np.max(np.abs(v0))), 1.0)
+        self.assertLessEqual(float(np.max(np.abs(v_fb))), 1.0)
+        self.assertGreater(float(np.max(np.abs(v_fb - v0))), 0.05)
+
+        freqs = np.fft.rfftfreq(n, d=1.0 / sr)
+        spec0 = np.abs(np.fft.rfft(v0))
+        spec_fb = np.abs(np.fft.rfft(v_fb))
+        hf_mask = freqs > 2500.0
+        self.assertGreater(float(np.sum(spec_fb[hf_mask] ** 2)), float(np.sum(spec0[hf_mask] ** 2)))
+
+        v_high = dsp_mastering.synth_fm_voice(220.0, dur_s, sr, feedback=2.5)
+        v_max = dsp_mastering.synth_fm_voice(220.0, dur_s, sr, feedback=0.6)
+        v_low = dsp_mastering.synth_fm_voice(220.0, dur_s, sr, feedback=-0.5)
+        self.assertTrue(np.all(np.isfinite(v_high)))
+        self.assertTrue(np.array_equal(v_high, v_max))
+        self.assertTrue(np.array_equal(v_low, v0))
+
+    def test_track_spec_p1_p2_p3_wiring(self) -> None:
+        spec = {
+            "meta": {"title": "p1_p2_p3_test", "bpm": 120, "bars": 2, "loop": False, "seed": 7},
+            "instruments": {
+                "drums": {"style": "four_on_the_floor"},
+                "bass": {"synth": "sub_bass", "drive": 1.4},
+                "pad": {
+                    "synth": "polyblep_pulse",
+                    "duty": 0.35,
+                    "chorus_mix": 0.4,
+                    "cutoff_hz": 1400.0,
+                    "lfo_to_cutoff": 400.0,
+                    "lfo_rate_beats": 0.5,
+                },
+                "arp": {"enabled": True, "synth": "pluck"},
+                "lead": {
+                    "synth": "fm_voice",
+                    "ratio": 2.0,
+                    "mod_index": 2.2,
+                    "mod_env_amount": 2.5,
+                    "feedback": 0.3,
+                    "cutoff_hz": 2500.0,
+                    "q": 1.2,
+                },
+            },
+            "patterns": {
+                "chords": [[[60, 64, 67], 36], [[62, 65, 69], 38]],
+                "lead": [[0, 0.0, 72, 1.0], [1, 1.0, 76, 1.0]],
+            },
+            "dsp": {"delay_beats": 0.5, "delay_fb": 0.35, "delay_damp_hz": 2200.0},
+        }
+        validated = track_spec.validate_track_spec(spec)
+        self.assertIs(validated, spec)
+        stereo, timeline = track_spec.render_track_spec(spec, sr=11025)
+        self.assertEqual(stereo.ndim, 2)
+        self.assertEqual(stereo.shape[0], 2)
+        self.assertGreater(stereo.shape[1], 0)
+        self.assertTrue(np.all(np.isfinite(stereo)))
+        self.assertLessEqual(float(np.max(np.abs(stereo))), 1.0)
+        self.assertEqual(len(timeline["lead"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

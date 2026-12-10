@@ -185,6 +185,65 @@ def synth_fm_lead(freq: float, dur: float, sr: int, bright: float = 1.0) -> np.n
     return sig * env
 
 
+def synth_fm_voice(
+    freq_hz: float,
+    dur_s: float,
+    sr: int,
+    ratio: float = 2.0,
+    mod_index: float = 2.5,
+    mod_env_amount: float = 3.0,
+    mod_decay_s: float = 0.18,
+    feedback: float = 0.0,
+    amp_attack_s: float = 0.005,
+    amp_decay_s: float = 0.18,
+    amp_sustain: float = 0.6,
+    amp_release_s: float = 0.12,
+) -> np.ndarray:
+    """Synthesize a 2-operator FM voice with ADSR carrier/modulator envelopes and feedback."""
+    n_samples = max(0, int(round(dur_s * sr)))
+    if n_samples <= 0 or sr <= 0 or freq_hz <= 0.0:
+        return np.zeros(n_samples, dtype=np.float64)
+
+    amp_env = adsr_envelope(
+        n_samples,
+        sr,
+        attack_s=amp_attack_s,
+        decay_s=amp_decay_s,
+        sustain=amp_sustain,
+        release_s=amp_release_s,
+    )
+    mod_env = adsr_envelope(
+        n_samples,
+        sr,
+        attack_s=0.001,
+        decay_s=mod_decay_s,
+        sustain=0.0,
+        release_s=min(0.05, max(0.0, amp_release_s)),
+    )
+    mod_idx = float(mod_index) + float(mod_env_amount) * mod_env
+
+    dt_c = 2.0 * math.pi * float(freq_hz) / float(sr)
+    dt_m = dt_c * float(ratio)
+    idx = np.arange(n_samples, dtype=np.float64)
+    phi_c = idx * dt_c
+    phi_m = idx * dt_m
+
+    fb = float(np.clip(feedback, 0.0, 0.6))
+    if fb == 0.0:
+        mod = np.sin(phi_m)
+    else:
+        mod = np.empty(n_samples, dtype=np.float64)
+        prev1 = 0.0
+        prev2 = 0.0
+        for i in range(n_samples):
+            val = math.sin(phi_m[i] + fb * 0.5 * (prev1 + prev2))
+            mod[i] = val
+            prev2 = prev1
+            prev1 = val
+
+    return np.sin(phi_c + mod_idx * mod) * amp_env
+
+
 def synth_rimshot(sr: int, rng: np.random.Generator) -> np.ndarray:
     """Synthesize a crisp wooden rimshot / sidestick transient."""
     t = np.arange(int(0.11 * sr)) / sr
