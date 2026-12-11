@@ -7,3 +7,7 @@ dist/
 sf2/*.sf2
 sf2/*.SF2
 sf2/*.dls
+
+# cached native AudioUnit render helper (built on first use)
+agentic_asset_pipeline/native/au_render_helper
+agentic_asset_pipeline/native/__pycache__/

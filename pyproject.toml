@@ -55,6 +55,7 @@ harmony-check = "agentic_asset_pipeline.harmony:main"
 midi-master = "agentic_asset_pipeline.midi_master:main"
 render-track = "agentic_asset_pipeline.track_spec:main"
 sequence-gen = "agentic_asset_pipeline.sequences:main"
+au-render = "agentic_asset_pipeline.au_render:main"
 stem-master = "agentic_asset_pipeline.stem_master:main"
 
 [tool.setuptools.package-data]
