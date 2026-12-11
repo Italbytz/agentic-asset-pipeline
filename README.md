@@ -6,7 +6,7 @@ Reproducible, agent-friendly asset pipeline for games and Web3D (`FluidSynth`, `
 
 All assets (audio, 3D meshes, normal maps, QA screenshots) can be generated **reproducibly, deterministically, and without manual GUI clicks** via Python scripts or CLI:
 - **Scalability:** Whether 2 or 20 game themes, new tracks, meshes, and QA checks run in batch/CLI.
-- **Three-Pillar Audio Architecture:** (1) Pure NumPy DSP (`track_spec.py`, `dsp_mastering.py`), (2) Hybrid MIDI + SoundFont + NumPy DSP (`midi_master.py`), and (3) DAW / Logic Pro stems + NumPy DSP (`stem_master.py`).
+- **Four-Pillar Audio Architecture:** (1) Pure NumPy DSP (`track_spec.py`, `dsp_mastering.py`), (2) Hybrid MIDI + SoundFont + NumPy DSP (`midi_master.py`), (3) DAW / Logic Pro stems + NumPy DSP (`stem_master.py`), and (4) **offline AudioUnit instrument rendering** (`au_render.py`, macOS) which needs no SoundFont, no DAW and no GUI.
 - **Engine Integration:** Beyond seamless loops (**2× loop trick**), audio pipelines optionally output a **60 fps timeline (`kicks`, `bands`)** for shader and camera synchronization.
 
 ## Installation
@@ -37,7 +37,7 @@ Key environment variables:
 - **`audio.py` & `textures.py`**:
   - Core helpers for SoundFont discovery (`find_soundfont`), MIDI note construction (`add_midi_note`), WAV normalization (`normalize_wav`), `render_midi_loop`, `save_dsp_ogg`, and normal-map / PPM export (`generate_normal_map`, `write_ppm`).
 - **`dsp_mastering.py`**:
-  - Synthesis building blocks: `polyblep_saw`, `polyblep_pulse`, `synth_supersaw`, `synth_analog_lead` (unison-detuned PolyBLEP saw+pulse brass lead with mono sub-oscillator, per-note SVF filter bloom and native stereo width), `synth_fm_voice`, `synth_fm_lead`, `synth_pluck`, `synth_karplus_strong`, `synth_drawbar_organ`, `synth_sub_bass`, `synth_kick`, `synth_snare`, `synth_hat`, `synth_rimshot`
+  - Synthesis building blocks: `polyblep_saw`, `polyblep_pulse`, `synth_supersaw`, `synth_analog_lead` (unison-detuned PolyBLEP saw+pulse brass lead: `detune_cents` is in **cents** (÷1200), per-note SVF filter bloom, native stereo width, and a `sub_level` that defaults to 0 because the measured reference has no energy below 200 Hz), `synth_fm_voice`, `synth_fm_lead`, `synth_pluck`, `synth_karplus_strong`, `synth_drawbar_organ`, `synth_sub_bass`, `synth_kick`, `synth_snare`, `synth_hat`, `synth_rimshot`
   - Tonal shaping: `parametric_eq` (peak EQ as `dry + (gain-1) * bandpass(dry)`, unity-transparent) for targeted presence lifts that per-note filter envelopes cannot provide
   - Modulation & Studio DSP: `adsr_envelope`, `lfo_signal`, `svf_filter` (ZDF-SVF), `waveshape` (2× oversampling), `stereo_chorus`, `stft_filter`, `pingpong_delay` (with optional lowpass/highpass damping), `sidechain_duck`, `make_stereo_reverb_ir` + `fft_convolve`, `mid_side_shape`, `repair_loop_seam`, `master_limit`
   - Analysis & Export: `analyse_bands` (60 fps RMS/Low/Mid/High), `export_audio` (WAV + `ffmpeg` MP3)
@@ -110,6 +110,17 @@ Key environment variables:
     harmony-check tracks/chronolattice.track.json
     harmony-check tracks/chronolattice.track.json --strict --json
     ```
+- **`au_render.py` & `native/au_render_helper.c`** (CLI: `au-render` – Pillar 4: Offline AudioUnit Rendering):
+  - Instantiates an installed music-device AudioUnit (Surge XT, Vital, Apple `DLSMusicDevice`) and renders it **offline** — no DAW, no GUI, no audio device, no SoundFont. MIDI is injected with `MusicDeviceMIDIEvent` and pulled with `AudioUnitRender` only.
+  - The ABI-sensitive part lives in C so struct layouts and property IDs come straight from the SDK headers; the helper is built on first use, cached beside the source, and run as a child process.
+  - `spectral_profile()` reduces any render to a normalised 7-band vector plus crest and stereo correlation; `compare_voice_to_instrument()` reports the **L1 band distance** and the worst band, turning “does this timbre match that synth” into a measurement. The `synth_analog_lead` defaults were fitted this way to L1 0.068 of Surge XT while keeping stereo width (correlation +0.32) the reference does not have.
+  - Skips cleanly (`MissingDependencyError` / `skipTest`) on non-macOS hosts or without an installed instrument.
+  - Examples:
+    ```bash
+    au-render --list
+    au-render --all-voices --note 62
+    au-render --voice analog_lead --instrument "Surge XT" --out /tmp/surge_D4.wav
+    ```
 - **`logic_patches.py` & `data/logic_patches.json`** (CLI: `logic-patches` – Verified Logic Pro Patch Catalog):
   - Stores and searches installed Logic Pro `.patch` names so compositions targeting Logic Pro get exact, verified Library paths.
   - Maps every MIDI track to a verified patch **per synth family**, so a composition whose sections override the pad/arp/lead/bass synth gets one row per family and can follow the GM program changes the MIDI export emits.
@@ -140,4 +151,4 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 [`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
 
-[`examples/lattice_ignition/`](examples/lattice_ignition/README.md) is a compact 30.5-second lead-voice study. It documents, with measurements, why a low-index 2-OP `fm_voice` reads as weak next to Logic Pro's `Synthesizer -> Brass -> The Final Lead`, and how the new `synth_analog_lead` voice plus the `bus_filter` / `presence_*` / `highpass_hz` tone controls close that gap — including the finding that a peak-normalising master makes lead *level* irrelevant while lead *placement* is not.
+[`examples/lattice_ignition/`](examples/lattice_ignition/README.md) is a compact 30.5-second lead-voice study that answers, with measurements, whether a SoundFont is a hard ceiling. It is not: pillar 4 renders Surge XT offline and `synth_analog_lead` reaches **L1 0.068** of it while keeping stereo width the reference lacks. The study also documents the real blocker - a cents-vs-semitones unit bug that put 40 % of the lead energy below 200 Hz - plus the finding that a peak-normalising master makes lead *level* irrelevant while lead *placement* is not.

@@ -1,106 +1,154 @@
 # Lattice Ignition
 
-**Lattice Ignition** is a compact 30.5-second (16-bar, 126 BPM) showcase whose whole point
-is the *lead voice*: it demonstrates why a note-based analog brass lead is needed and how
-the pipeline's own measurements drove it into the mix.
+**Lattice Ignition** is a compact 30.5-second (16-bar, 126 BPM) showcase whose whole point is
+the *lead voice*. It started as “the lead is too weak next to Logic Pro’s
+`Synthesizer -> Brass -> The Final Lead`” and ended as a measured answer to a harder question:
+**is there a technical ceiling you cannot cross without a SoundFont?**
 
-## The problem, measured
+There is not — but proving it took real audio, and the actual blocker turned out to be a bug.
 
-The track originally used `fm_voice` with a gentle 1:1 modulation setting. Spectral
-analysis of that voice in isolation confirmed the complaint that it sounds weak:
+## The answer, in one table
 
-| voice | partials > 2 % of peak | high/low energy ratio | spectral centroid | stereo correlation |
-|---|---:|---:|---:|---:|
-| `fm_voice` (ratio 1.0, index 0.7) | 19 | 0.0022 | 463 Hz | **+1.000 (mono)** |
-| `fm_voice` (ratio 2.0, index 1.6) | 35 | 0.3031 | 1199 Hz | +1.000 (mono) |
-| `supersaw` (pad reference) | 219 | 0.2223 | 4758 Hz | +1.000 |
+`agentic_asset_pipeline.au_render` renders an installed AudioUnit instrument **offline**
+(no DAW, no GUI, no audio device, no SoundFont) and compares it band by band against the pure
+NumPy voices. Same note (D4), same measurement window, real Surge XT as the reference:
 
-A 2-OP FM voice at ratio 1.0 with a low modulation index is essentially a windowed sine:
-few partials, almost no high-band energy, and — being a mono `(n,)` signal placed by
-`place_stereo` — no width at all. Logic Pro's `Synthesizer -> Brass -> The Final Lead` is
-the opposite: a multi-voice, slightly detuned analog saw/pulse lead with a sub oscillator
-and a per-note filter bloom.
+| NumPy voice | L1 band distance to Surge XT | worst band | crest (voice / ref) | stereo corr (voice / ref) |
+|---|---:|---|---:|---:|
+| `synth_supersaw` | **0.067** | 200–400 Hz | 2.68 / 2.60 | +1.000 / +1.000 |
+| `synth_analog_lead` (after the fix) | **0.068** | 400–800 Hz | 3.74 / 2.60 | **+0.322** / +1.000 |
+| `polyblep_pulse` | 0.428 | 400–800 Hz | 1.01 / 2.60 | +1.000 / +1.000 |
+| `fm_voice` (the original lead) | 0.549 | 800–1600 Hz | 1.78 / 2.60 | +1.000 / +1.000 |
 
-## What was added
+So: **no SoundFont ceiling.** A pure-NumPy unison-detuned analog voice reaches the same
+spectral shape as a professional synth engine (L1 0.068) and adds something the reference does
+not have at all — genuine stereo width (correlation +0.32 versus Surge XT’s mono +1.00).
 
-- **`dsp_mastering.synth_analog_lead()`** — `voices` bandlimited PolyBLEP oscillators
-  spread symmetrically in `detune_cents`, equal-power panned across the field, mixed with
-  a `duty` pulse wave (`pulse_mix`), a mono sub-oscillator (`sub_level`, `sub_octave`), an
-  ADSR, and a **per-note** ZDF-SVF filter envelope. Returns `(2, n)` natively, so the width
-  is real (correlation ≈ 0.72 instead of 1.0).
-- **`bus_filter: false`** — the per-instrument bus filter is a *single* ADSR over the whole
-  bus, so it only blooms on the first note and then sits closed at `cutoff_hz`. For a voice
-  that carries its own per-note envelope that is a duplicate dulling stage; opting out
-  restores the bloom on every note.
-- **`parametric_eq()` + `presence_hz`/`presence_gain`/`presence_q`** — a targeted peak-EQ
-  lift (`dry + (gain-1) * bandpass(dry)`, unity-transparent). Measured on a three-tone test
-  signal it raises the 1500 Hz band from 477 to 1193 while leaving the neighbouring bands
-  nearly untouched.
-- **`highpass_hz`** — rolls off sub energy in the lead bus. Needed because
-  `master_limit` normalises to **peak**: a sub-heavy or transient-rich lead spends its
-  headroom on components that sit under the bass bus instead of cutting through.
-- **`meta.swing`** — arrangement-wide default drum swing, overridable per section. It was
-  previously declared in this track but silently ignored by the renderer.
+What *was* in the way was a bug in the detune arithmetic.
 
-## Why the lead level cannot simply be raised
+## The bug that made the lead sound weak
 
-`master_limit` peak-normalises the whole mix, so turning the lead up just pulls every other
-bus down: measured lead contribution is **identical** for `gain` 0.46 and 0.62. What the
-mix *can* change is spectral placement. Mid/Side-separated deltas over act II:
+`synth_analog_lead` spreads its unison voices in **cents**, but divided by 12 instead of 1200:
 
-| lead | mid 800–2500 Hz | presence 2500–5000 Hz | side 800–2500 Hz | total |
-|---|---:|---:|---:|---:|
-| `fm_voice` (original) | 46.4 | 39.8 | 13.1 | 107.7 |
-| `analog_lead`, no bus saturation, no EQ | 7.5 | 1.1 | 14.5 | 26.6 |
-| `analog_lead` + `drive 4.0` | 22.0 | 3.1 | 35.4 | 69.5 |
-| **`analog_lead` + `drive 4.0` + `presence 3.0 @ 2400 Hz`** | **34.1** | **8.7** | **48.6** | **107.4** |
+```python
+voice_freq = freq * (2.0 ** (float(offset) / 12.0))    # 16 cents became 16 SEMITONES
+voice_freq = freq * (2.0 ** (float(offset) / 1200.0))  # correct
+```
 
-The final configuration matches the original total contribution while putting far more of
-it into the side channel — which is exactly the wide analog-brass character the Logic patch
-has and the mono FM voice never had. Bus saturation is the dominant lever (it lowers the
-crest factor, so peak normalisation stops costing the lead its loudness).
+On a D4 (293.7 Hz) a nominal “16-cent spread” dropped the outer voices to **116 Hz** — a
+16-semitone fall, straight into the bass bus’s territory:
+
+| band | 100–200 | 200–400 | 400–800 | 800–1.6k | 1.6–3.2k |
+|---|---:|---:|---:|---:|---:|
+| Surge XT (real) | 0.000 | 0.564 | 0.200 | 0.131 | 0.059 |
+| `analog_lead`, broken detune math | **0.399** | 0.311 | 0.169 | 0.067 | 0.034 |
+| `analog_lead`, fixed | 0.000 | 0.585 | 0.167 | 0.140 | 0.059 |
+
+Nearly 40 % of the voice’s energy sat below 200 Hz where the reference has **none** — exactly
+the “weak, muddy, doesn’t cut through” symptom. It also made the *sub oscillator* look like the
+culprit, because raising `sub_level` moves the same band. `sub_level` now defaults to `0.0`,
+which is what the measured reference actually has.
+
+A regression test pins the unit:
+`test_analog_lead_detune_is_in_cents_not_semitones`.
+
+## What was added along the way
+
+* **`au_render.py` + `native/au_render_helper.c` — pillar 4.** Offline AudioUnit rendering of
+  any installed music-device AU (Surge XT, Vital, Apple’s `DLSMusicDevice`). The ABI-sensitive
+  part lives in C so the compiler takes struct layouts and property IDs straight from the SDK
+  headers; a first ctypes implementation crashed inside Surge’s importer, which is a bad failure
+  mode for a pipeline. The helper runs as a child process.
+* **`spectral_profile()` / `compare_voice_to_instrument()`** — normalised 7-band vectors plus
+  crest and stereo correlation, so “does this sound like that synth” becomes an L1 number and a
+  worst-band name instead of an opinion.
+* **`bus_filter: false`** — the per-instrument bus filter is a *single* ADSR over the whole bus,
+  so it blooms only on the first note and then sits closed at `cutoff_hz`. For a voice carrying
+  its own per-note envelope that is a duplicate dulling stage.
+* **`parametric_eq()` + `presence_hz`/`presence_gain`/`presence_q`** and **`highpass_hz`** —
+  targeted tone controls. Kept in the tool, but *not* used in this track: measured, they fight
+  the peak-normalising master rather than help it.
+* **`meta.swing`** was declared in this track and silently ignored by the renderer. Now honoured
+  (0–0.45, overridable per section) in both audio and MIDI.
+
+## Why the lead level cannot simply be turned up
+
+`master_limit` normalises the mix to **peak**, so raising the lead pulls everything else down:
+measured lead contribution is identical for `gain` 0.46 and 0.62. What the mix *can* change is
+spectral placement. Lead contribution to act II, mid channel, with and without the lead bus:
+
+| configuration | mid 800–2500 share | presence 2500–5000 share |
+|---|---:|---:|
+| `fm_voice` (original) | ≈ 0 % (masked by the pad) | ≈ 0 % |
+| `analog_lead`, broken detune | 33 % | 36 % |
+| **`analog_lead`, fixed + `drive 4.0`** | **42.6 %** | **42.6 %** |
+
+Bus saturation is the lever that survives peak normalisation: it lowers the crest factor
+(8.8 → 5.9 measured in isolation), so normalisation stops spending the lead’s loudness on
+transients.
 
 ## Arrangement
 
 | Section | Bars | Lead |
 |---|---:|---|
-| I · PULSE | 0–8 | `analog_lead` at 0.88 gain over a swung breakbeat |
+| I · PULSE | 0–8 | `analog_lead` at 0.9 over a swung breakbeat (`meta.swing` 0.14) |
 | II · IGNITION | 8–16 | `analog_lead` at full gain, four-on-the-floor, supersaw pad |
 
-Harmony is a strict D-natural-minor policy: every lead note is projected onto the active
-chord (`follow_chord: true`), so `outside_scale_rate` and `outside_chord_rate` are 0.0 by
+Harmony is a **strict** D-natural-minor policy: every generated lead note is projected onto the
+active chord (`follow_chord: true`), so `outside_scale_rate` and `outside_chord_rate` are 0.0 by
 construction and `harmony-check --strict` exits 0.
+
+## Measured master
+
+- `01_numpy_dsp.ogg` — 30.476 s · −10.9 LUFS · LRA 1.6 LU · true peak −0.83 dBTP ·
+  DC < 5.6·10⁻⁴ · **0 clipped samples**
+- Timeline: 1 828 frames × 60 fps band data, 60 kick markers, 9 chord segments, 2 generator
+  expansions (`arrangement_sweep` lead, `van_der_corput` rhythm)
+- Pillar-2 round trip: the exported MIDI re-rendered through FluidSynth reproduces the same
+  60 kick markers
+
+## Files
+
+- `01_numpy_dsp.ogg`: pillar-1 master (declarative spec → `render-track`)
+- `02_midi_master_fluidsynth.ogg`: pillar 2 — same MIDI through FluidSynth + NumPy DSP
+- `lattice_ignition.mid`: GM-safe Format-1 multi-track MIDI (lead on GM program 62)
+- `lattice_ignition_logic.mid`: Logic-oriented MIDI with per-track drum kits
+- `lattice_ignition_timeline.json`: 60 fps bands, sections, chords, FX, automation, provenance
+- [`../../tracks/lattice_ignition.track.json`](../../tracks/lattice_ignition.track.json): reproducible source
+- [`../../tracks/lattice_ignition.logic.md`](../../tracks/lattice_ignition.logic.md): verified patch mapping —
+  the `lead` track resolves to `Synthesizer -> Brass -> The Final Lead`
 
 ## Reproduction
 
 ```bash
+# 1. music-theory guardrails
 python3 -m agentic_asset_pipeline.harmony tracks/lattice_ignition.track.json --strict
 
+# 2. render pillar 1 (+ MIDI for the pillar-2 round trip)
 python3 -m agentic_asset_pipeline.track_spec tracks/lattice_ignition.track.json \
   --out-dir /tmp/lattice_ignition --ogg --mp3 --midi --logic-midi
 
-# pillar 2: re-render the exported MIDI through FluidSynth + NumPy DSP
+# 3. pillar 2: re-render the exported MIDI through FluidSynth
 ARCADE_SF2=/path/to/GeneralUser-GS.sf2 \
   python3 -m agentic_asset_pipeline.midi_master /tmp/lattice_ignition/lattice_ignition.mid \
   --out-dir /tmp/lattice_ignition_midi
+
+# 4. pillar 4: measure the NumPy voices against a real instrument, offline
+python3 -m agentic_asset_pipeline.au_render --all-voices --note 62
+python3 -m agentic_asset_pipeline.au_render --list
 ```
 
-Then drag `lattice_ignition.mid` into Logic Pro and follow
-[`../../tracks/lattice_ignition.logic.md`](../../tracks/lattice_ignition.logic.md): the
-`lead` track resolves to the verified patch `Synthesizer -> Brass -> The Final Lead`, so the
-NumPy voice and the DAW voice are the same instrument by name.
+Step 4 needs macOS with an installed music-device AU (Surge XT here). Without it the pillar
+skips cleanly and the comparison tests report `skipTest` instead of failing.
 
-## Measured master
+## Honest limits of this comparison
 
-- Duration 30.476 s · integrated loudness −12.6 LUFS · LRA 3.1 LU · true peak −0.9 dBTP
-- DC offset < 2.3·10⁻⁴ · clipped samples 0
-- Timeline: 1 828 frames × 60 fps band data, 60 kick markers, 9 chord segments, 2 generator
-  expansions (`arrangement_sweep` lead, `van_der_corput` rhythm)
-
-## Files
-
-- `lattice_ignition.ogg`: mastered render with the analog brass lead
-- `lattice_ignition.mid`: GM-safe Format-1 multi-track MIDI (lead on GM program 62)
-- `lattice_ignition_logic.mid`: Logic-oriented MIDI with per-track drum kits
-- [`../../tracks/lattice_ignition.track.json`](../../tracks/lattice_ignition.track.json): reproducible source
-- [`../../tracks/lattice_ignition.logic.md`](../../tracks/lattice_ignition.logic.md): verified patch mapping
+- The reference is Surge XT’s **default patch**, not `Synth Brass 1`. Factory `.fxp` files store
+  the patch as plaintext XML behind the `sub3` magic, while the live
+  `kAudioUnitProperty_ClassInfo` archive expects a compressed stream; feeding the former to the
+  importer crashes, so the helper verifies the blob and refuses it. Converting factory patches
+  is the obvious next step.
+- One note, one velocity, one register. A timbre claim from a single D4 is a strong hint, not a
+  proof across the whole keyboard.
+- L1 over 7 normalised bands is a coarse perceptual proxy. It ranks voices reliably and says
+  *where* they differ; it does not replace listening.

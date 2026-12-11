@@ -45,30 +45,27 @@
     },
     "lead": {
       "synth": "analog_lead",
-      "gain": 0.46,
+      "gain": 0.6,
       "voices": 3,
-      "detune_cents": 16.0,
+      "detune_cents": 20.0,
       "duty": 0.5,
-      "pulse_mix": 0.8,
-      "sub_level": 0.22,
+      "pulse_mix": 0.3,
+      "sub_level": 0.0,
       "sub_octave": 1,
       "amp_attack_s": 0.012,
       "amp_decay_s": 0.12,
       "amp_sustain": 0.78,
       "amp_release_s": 0.12,
-      "cutoff_hz": 2800.0,
-      "q": 0.9,
-      "filter_env_hz": 4200.0,
+      "cutoff_hz": 4600.0,
+      "q": 1.2,
+      "filter_env_hz": 5200.0,
       "filter_decay_s": 0.14,
-      "filter_sustain": 0.35,
+      "filter_sustain": 0.75,
       "bus_filter": false,
       "chorus_mix": 0.18,
       "chorus_voices": 3,
       "drive": 4.0,
-      "waveshape_mode": "soft_tanh",
-      "presence_hz": 2400.0,
-      "presence_gain": 3.0,
-      "presence_q": 1.1
+      "waveshape_mode": "soft_tanh"
     }
   },
   "sections": [
@@ -79,7 +76,7 @@
       "drums": "breakbeat",
       "pad": "polyblep_pulse",
       "lead": "analog_lead",
-      "lead_gain": 0.88
+      "lead_gain": 0.9
     },
     {
       "name": "II \u00b7 IGNITION",
