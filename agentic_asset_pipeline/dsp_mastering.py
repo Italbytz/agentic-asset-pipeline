@@ -359,6 +359,55 @@ def synth_rimshot(sr: int, rng: np.random.Generator) -> np.ndarray:
     return np.tanh(1.6 * (wood + click)) * 0.85
 
 
+def synth_clap(sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize a layered electronic handclap (three staggered noise bursts)."""
+    t = np.arange(int(0.28 * sr)) / sr
+    body = np.zeros(len(t), dtype=np.float64)
+    for offset_s, gain in ((0.0, 1.0), (0.011, 0.82), (0.023, 0.68)):
+        start = int(offset_s * sr)
+        burst = rng.standard_normal(len(t) - start)
+        burst *= np.exp(-np.arange(len(burst)) / sr * 26.0)
+        body[start:] += gain * burst
+    body = _one_pole_hp(body, sr, 480.0)
+    tail = rng.standard_normal(len(t)) * np.exp(-t * 13.0) * 0.45
+    tail = _one_pole_lp(tail, sr, 2600.0)
+    return np.tanh(2.0 * (body * 0.75 + tail)) * 0.88
+
+
+def synth_tom(sr: int, rng: np.random.Generator, low: bool = False) -> np.ndarray:
+    """Synthesize a pitched membrane tom (``low`` selects the floor tuning)."""
+    base = 82.0 if low else 168.0
+    dur = 0.55 if low else 0.40
+    t = np.arange(int(dur * sr)) / sr
+    freq = base + (base * 0.55) * np.exp(-t * 34.0)
+    phase = 2.0 * np.pi * np.cumsum(freq) / sr
+    body = np.sin(phase) * np.exp(-t * (5.0 if low else 8.5))
+    overtone = np.sin(2.0 * phase * 1.51) * np.exp(-t * 26.0) * 0.28
+    attack = rng.standard_normal(len(t)) * np.exp(-t * 300.0) * 0.22
+    return np.tanh(1.7 * (body + overtone + attack)) * 0.92
+
+
+def synth_cowbell(sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize a metallic cowbell from two inharmonic partials."""
+    t = np.arange(int(0.34 * sr)) / sr
+    ring = (
+        np.sin(2.0 * np.pi * 556.0 * t) * np.exp(-t * 12.0) * 0.6
+        + np.sin(2.0 * np.pi * 827.0 * t) * np.exp(-t * 15.0) * 0.4
+    )
+    strike = rng.standard_normal(len(t)) * np.exp(-t * 220.0) * 0.30
+    sig = _one_pole_hp(ring + strike, sr, 300.0)
+    return np.tanh(1.9 * sig) * 0.86
+
+
+def synth_shaker(sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize a dry shaker stroke (bandpassed noise with a soft swell)."""
+    t = np.arange(int(0.14 * sr)) / sr
+    noise = rng.standard_normal(len(t))
+    swell = np.sin(np.pi * np.clip(t / (0.14 * 0.92), 0.0, 1.0)) ** 1.6
+    sig = _one_pole_hp(noise, sr, 3200.0) * swell * np.exp(-t * 9.0)
+    return np.tanh(1.4 * sig) * 0.70
+
+
 def synth_impact(sr: int, rng: np.random.Generator, dur: float = 2.5) -> np.ndarray:
     """Synthesize a cinematic sub-boom + noise impact."""
     t = np.arange(int(dur * sr)) / sr
