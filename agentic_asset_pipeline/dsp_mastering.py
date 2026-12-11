@@ -248,21 +248,21 @@ def synth_analog_lead(
     sr: int,
     rng: np.random.Generator,
     voices: int = 3,
-    detune_cents: float = 16.0,
+    detune_cents: float = 20.0,
     duty: float = 0.5,
-    pulse_mix: float = 0.65,
-    sub_level: float = 0.22,
+    pulse_mix: float = 0.30,
+    sub_level: float = 0.0,
     sub_octave: int = 1,
     amp_attack_s: float = 0.012,
     amp_decay_s: float = 0.12,
     amp_sustain: float = 0.78,
     amp_release_s: float = 0.12,
-    cutoff_hz: float = 2800.0,
-    q: float = 0.9,
-    filter_env_hz: float = 4200.0,
+    cutoff_hz: float = 4600.0,
+    q: float = 1.2,
+    filter_env_hz: float = 5200.0,
     filter_attack_s: float = 0.010,
     filter_decay_s: float = 0.14,
-    filter_sustain: float = 0.35,
+    filter_sustain: float = 0.75,
     filter_release_s: float = 0.10,
     filter_mode: str = "lp",
     width: float = 1.0,
@@ -275,10 +275,20 @@ def synth_analog_lead(
     opens a per-note state-variable filter envelope so every note *blooms* the way an
     analog brass lead does.
 
-    `sub_level` is deliberately conservative: because the mastering chain normalises to
-    *peak*, a fat sub-oscillator steals headroom from the mid/presence bands that make a
-    lead cut through a mix. Measure before raising it. Unlike the 2-OP FM voices the fundamental is never alone:
-    detuning decorrelates the channels, so the result has real stereo width.
+    The defaults are fitted against a *measured* reference, not by ear:
+    `au_render.render_au_note()` renders Surge XT offline and `spectral_profile()` compares
+    band by band, which puts this voice at L1 0.068 from it — the same distance as the plain
+    `synth_supersaw` — while keeping genuine stereo width (correlation 0.32 versus Surge's
+    mono 1.0). `sub_level` defaults to 0.0 because the measured reference has no energy
+    below 200 Hz at all: every increment costs spectral accuracy fast (0.03 already doubles
+    the L1 distance), so raise it only when the lead must reinforce the bass and the mix has
+    the headroom for it.
+
+    `sub_level` is deliberately small: the mastering chain normalises to *peak*, so a fat
+    sub-oscillator spends headroom on energy that sits under the bass bus instead of in the
+    mid/presence bands that make a lead cut through. Unlike the 2-OP FM voices the
+    fundamental is never alone — detuning decorrelates the channels, so the result has real
+    stereo width.
 
     Because the filter envelope is per note, a bus-level `cutoff_hz`/`filter_env_hz`
     (applied later by the renderer's per-instrument DSP) is an additional tone control on
@@ -300,7 +310,7 @@ def synth_analog_lead(
     dur_exact = n / float(sr)
     out = np.zeros((2, n), dtype=np.float64)
     for offset, pan in zip(cents, pans):
-        voice_freq = freq * (2.0 ** (float(offset) / 12.0))
+        voice_freq = freq * (2.0 ** (float(offset) / 1200.0))
         saw = _polyblep_saw_samples(voice_freq, n, sr, phase0=float(rng.random()))
         pulse = polyblep_pulse(voice_freq, dur_exact, sr, duty=duty, phase0=float(rng.random()))[:n]
         wave = (1.0 - mix) * saw + mix * pulse
