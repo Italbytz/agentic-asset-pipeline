@@ -973,8 +973,13 @@ class TestGodotAssetPipeline(unittest.TestCase):
         dur = 0.5
         rng = np.random.default_rng(3)
         sig = dsp_mastering.synth_analog_lead(293.66, dur, sr, rng)
-        self.assertEqual(sig.shape, (2, int(round(dur * sr))))
+        # the voice returns the note *plus* its release tail, so the amplitude envelope is
+        # gated at the note boundary and can hold sustain instead of collapsing to a pluck
+        # tail_s defaults to amp_release_s, so the envelope reaches zero before the buffer ends
+        self.assertEqual(sig.shape, (2, int(round((dur + 0.12) * sr))))
         self.assertTrue(np.all(np.isfinite(sig)))
+        tail_free = dsp_mastering.synth_analog_lead(293.66, dur, sr, rng, tail_s=0.0)
+        self.assertEqual(tail_free.shape, (2, int(round(dur * sr))))
 
         # unison detuning decorrelates the channels: unlike the mono FM/pulse voices this
         # one is genuinely wide
@@ -1004,14 +1009,15 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
         # the filter envelope is per note: two consecutive notes each bloom
         n = int(round(dur * sr))
-        pair = np.zeros((2, 2 * n), dtype=np.float64)
+        note_len = n + int(round(0.12 * sr))  # note body + release tail (defaults to amp_release_s)
+        pair = np.zeros((2, 2 * note_len), dtype=np.float64)
         for i in range(2):
             note = dsp_mastering.synth_analog_lead(
                 dsp_mastering.midi_hz(62 + i * 3), dur, sr, np.random.default_rng(i)
             )
-            pair[:, i * n : (i + 1) * n] = note
+            pair[:, i * note_len : (i + 1) * note_len] = note
         for i in range(2):
-            seg = pair[:, i * n : (i + 1) * n]
+            seg = pair[:, i * note_len : i * note_len + n]  # note body only
             early = float(np.sqrt(np.mean(seg[:, : n // 8].mean(axis=0) ** 2)))
             late = float(np.sqrt(np.mean(seg[:, -n // 8 :].mean(axis=0) ** 2)))
             self.assertGreater(early, 0.0)
@@ -1019,7 +1025,13 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
         # degenerate inputs stay safe
         self.assertEqual(dsp_mastering.synth_analog_lead(293.66, 0.0, sr, rng).shape, (2, 0))
+        # an invalid frequency produces no sound at all, so no release tail is allocated
         self.assertEqual(dsp_mastering.synth_analog_lead(0.0, dur, sr, rng).shape, (2, n))
+        # a truncated tail leaves the release mid-decay and clicks at the note boundary
+        clean = dsp_mastering.synth_analog_lead(293.66, dur, sr, rng)
+        self.assertLess(float(abs(clean[:, -1]).max()), 1e-3, msg="tail is truncated")
+        clipped = dsp_mastering.synth_analog_lead(293.66, dur, sr, rng, tail_s=0.02)
+        self.assertGreater(float(abs(clipped[:, -1]).max()), 0.01, "tail_s=0.02 should truncate")
 
     def test_analog_lead_detune_is_in_cents_not_semitones(self) -> None:
         """Regression: `detune_cents` was once divided by 12 instead of 1200.
@@ -1034,7 +1046,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         win = np.hanning(n)
 
         def band_energy(sig: np.ndarray, lo: float, hi: float) -> float:
-            mono = sig.mean(axis=0)
+            mono = sig[:, : int(round(dur * sr))].mean(axis=0)  # note body, no release tail
             mag = np.abs(np.fft.rfft(mono * win))
             freqs = np.fft.rfftfreq(n, 1.0 / sr)
             return float(np.mean(mag[(freqs >= lo) & (freqs < hi)] ** 2))
@@ -1045,8 +1057,8 @@ class TestGodotAssetPipeline(unittest.TestCase):
         # a 16-cent spread must stay inside the 200-400 Hz band, never reach the sub-octave
         self.assertGreater(band_energy(spread, 200.0, 400.0), band_energy(spread, 100.0, 200.0) * 50.0)
 
-        # 1200 cents is exactly one octave: the sub-oscillator at sub_level 1.0 then dominates
-        # the 100-200 Hz band with the D3 fundamental (146.8 Hz)
+        # 1200 cents really is one octave down, so a sub_level 1.0 sub-oscillator then
+        # dominates the 100-200 Hz band with the D3 fundamental (146.8 Hz)
         octave = dsp_mastering.synth_analog_lead(
             freq, dur, sr, np.random.default_rng(5), voices=1, sub_level=1.0, sub_octave=1
         )
@@ -1336,10 +1348,16 @@ class TestGodotAssetPipeline(unittest.TestCase):
                 continue
             if parameter.default is inspect.Parameter.empty:
                 continue
-            found = re.search(rf'lead_cfg\.get\("{name}", (.+?)\)', block)
-            self.assertIsNotNone(found, f"renderer never reads lead_cfg['{name}']")
+            # the renderer exposes `tail_s` under the spec-facing name `release_tail_s`
+            key = "release_tail_s" if name == "tail_s" else name
+            found = re.search(rf'lead_cfg\.get\("{key}", (.+?)\)', block)
+            self.assertIsNotNone(found, f"renderer never reads lead_cfg['{key}']")
             literal = found.group(1).strip().strip(chr(34)).strip(chr(39))
-            if isinstance(parameter.default, str):
+            if parameter.default is None:
+                # a None default means "derive from another argument"; the renderer must
+                # forward None rather than substituting a stale literal
+                self.assertEqual(literal, "None", name)
+            elif isinstance(parameter.default, str):
                 self.assertEqual(literal, parameter.default, name)
             else:
                 self.assertAlmostEqual(float(literal), float(parameter.default), places=6, msg=name)
@@ -1412,6 +1430,72 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertLess(float(np.abs(shape - reference).sum()), 0.15)
         # and the width the reference does not have
         self.assertLess(float(np.corrcoef(voice[0], voice[1])[0, 1]), 0.6)
+
+    def test_long_release_does_not_silence_a_short_note(self) -> None:
+        """Regression: a release longer than the note used to return an all-zero envelope.
+
+        `lattice_ignition` shipped with `amp_release_s: 0.53` on 0.31 s notes, which made
+        the entire lead digitally silent: muting it changed the master by exactly zero
+        samples. The envelope now shrinks decay and release proportionally so the attack
+        still completes and the note still reaches sustain.
+        """
+        sr = 44100
+        n = int(round(0.31 * sr))
+        for release_s in (0.31, 0.53, 1.2, 4.0):
+            env = dsp_mastering.adsr_envelope(
+                n, sr, attack_s=0.04, decay_s=0.085, sustain=0.605, release_s=release_s
+            )
+            self.assertGreater(float(env.max()), 0.999, msg=f"release {release_s}s silenced the note")
+            self.assertLessEqual(float(env.max()), 1.0 + 1e-9)
+            self.assertAlmostEqual(float(env[-1]), 0.0, places=6, msg=f"release {release_s}s")
+            self.assertTrue(np.all(np.isfinite(env)))
+
+        # a gated envelope holds the sustain level across the note body, then releases
+        n_note = int(round(0.31 * sr))
+        gated = dsp_mastering.adsr_envelope(
+            n_note + int(0.53 * sr), sr,
+            attack_s=0.04, decay_s=0.085, sustain=0.605, release_s=0.53, gate_samples=n_note,
+        )
+        body = gated[int(0.13 * sr) : n_note]
+        self.assertGreater(len(body), 0)
+        self.assertTrue(np.allclose(body, 0.605, atol=1e-6), "sustain is not held across the note")
+
+        # non-degenerate configurations must be untouched by the proportional shrink
+        plain = dsp_mastering.adsr_envelope(
+            int(1.4 * sr), sr, attack_s=0.012, decay_s=0.12, sustain=0.78, release_s=0.12
+        )
+        self.assertAlmostEqual(float(plain[int(0.5 * sr)]), 0.78, places=6)
+
+        # the voice itself must be audible at the shipped track settings
+        cfg = json.loads(
+            (Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json").read_text(
+                encoding="utf-8"
+            )
+        )["instruments"]["lead"]
+        voice = dsp_mastering.synth_analog_lead(
+            dsp_mastering.midi_hz(67), 0.31, sr, np.random.default_rng(3),
+            voices=cfg["voices"], detune_cents=cfg["detune_cents"], duty=cfg["duty"],
+            pulse_mix=cfg["pulse_mix"], sub_level=cfg["sub_level"],
+            cutoff_hz=cfg["cutoff_hz"], q=cfg["q"], filter_env_hz=cfg["filter_env_hz"],
+            filter_sustain=cfg["filter_sustain"], amp_attack_s=cfg["amp_attack_s"],
+            amp_decay_s=cfg["amp_decay_s"], amp_sustain=cfg["amp_sustain"],
+            amp_release_s=cfg["amp_release_s"], width=cfg["width"],
+        )
+        self.assertGreater(float(np.max(np.abs(voice))), 0.1, "lead voice is silent at track settings")
+
+        # and muting the lead must actually change the render
+        spec = json.loads(
+            (Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        full, _ = track_spec.render_track_spec(spec, sr=sr)
+        muted = json.loads(json.dumps(spec))
+        muted["instruments"]["lead"]["gain"] = 0.0
+        for section in muted["sections"]:
+            section["lead_gain"] = 0.0
+        backing, _ = track_spec.render_track_spec(muted, sr=sr)
+        self.assertFalse(np.array_equal(full, backing), "muting the lead did not change the mix")
 
     def test_parametric_eq_is_targeted_and_linear(self) -> None:
         sr = 44100

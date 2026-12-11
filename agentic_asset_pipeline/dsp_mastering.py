@@ -266,6 +266,7 @@ def synth_analog_lead(
     filter_release_s: float = 0.10,
     filter_mode: str = "lp",
     width: float = 1.0,
+    tail_s: float | None = None,
 ) -> np.ndarray:
     """Synthesize a unison-detuned analog brass lead, natively stereo `(2, n)`.
 
@@ -294,9 +295,19 @@ def synth_analog_lead(
     (applied later by the renderer's per-instrument DSP) is an additional tone control on
     top of this bloom, not a replacement — raise or omit it for a brighter lead.
     """
-    n = max(0, int(round(dur * sr)))
-    if n == 0 or sr <= 0 or freq <= 0.0:
-        return np.zeros((2, n), dtype=np.float64)
+    n_note = max(0, int(round(dur * sr)))
+    if n_note == 0 or sr <= 0 or freq <= 0.0:
+        return np.zeros((2, n_note), dtype=np.float64)
+    # The amplitude envelope is *gated* at the note boundary and then releases over
+    # `tail_s`, so the note holds its sustain level for its whole written length and the
+    # release spills into the following note. Without the gate the renderer squeezes
+    # attack+decay+release into the note itself, which turns every brass note into a
+    # decay-only pluck — the single biggest reason this voice read as a cheap FM bass.
+    # default the tail to the full release so the envelope reaches zero before the buffer
+    # ends; a shorter tail truncates the decay mid-flight and clicks at the note boundary
+    tail = float(amp_release_s) if tail_s is None else float(tail_s)
+    n_tail = max(0, int(round(tail * sr)))
+    n = n_note + n_tail
 
     voice_count = max(1, int(voices))
     if voice_count > 1:
@@ -332,6 +343,7 @@ def synth_analog_lead(
         decay_s=amp_decay_s,
         sustain=amp_sustain,
         release_s=amp_release_s,
+        gate_samples=n_note,
     )
 
     if cutoff_hz > 0.0 and (filter_env_hz != 0.0 or q > 0.0):
@@ -342,6 +354,7 @@ def synth_analog_lead(
             decay_s=filter_decay_s,
             sustain=filter_sustain,
             release_s=filter_release_s,
+            gate_samples=n_note,
         )
         cutoff = np.clip(float(cutoff_hz) + float(filter_env_hz) * env, 20.0, 0.45 * float(sr))
         out = svf_filter(out, sr, cutoff, q=q, mode=filter_mode)
@@ -741,6 +754,17 @@ def adsr_envelope(
 
     if gate_samples is None:
         gate = max(0, n_samples - n_rel)
+        # A release longer than the note would push `gate` to (or below) zero, which used to
+        # discard the attack and decay stages entirely and return a silent envelope. Shrink
+        # decay and release proportionally so the attack still completes and the note still
+        # reaches sustain; non-degenerate envelopes are left bit-identical.
+        if gate < min(n_att, n_samples):
+            remaining = max(0, n_samples - min(n_att, n_samples))
+            spread = n_dec + n_rel
+            if spread > remaining:
+                n_dec = int(round(n_dec * remaining / spread))
+                n_rel = remaining - n_dec
+            gate = n_samples - n_rel
     else:
         gate = int(np.clip(gate_samples, 0, n_samples))
 

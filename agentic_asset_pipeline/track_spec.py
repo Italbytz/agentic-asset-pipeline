@@ -891,7 +891,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                 elif cur_lead_synth == "analog_lead":
                     sig = dsp.synth_analog_lead(
                         f,
-                        dur_s * 0.98,
+                        dur_s,
                         sr,
                         rng,
                         voices=int(lead_cfg.get("voices", 3)),
@@ -913,6 +913,7 @@ def render_track_spec(spec: dict[str, Any], sr: int = dsp.SR_DEFAULT) -> tuple[n
                         filter_release_s=float(lead_cfg.get("filter_release_s", 0.10)),
                         filter_mode=str(lead_cfg.get("filter_mode", "lp")),
                         width=float(lead_cfg.get("width", 1.0)),
+                        tail_s=lead_cfg.get("release_tail_s", None),
                     )
                 elif cur_lead_synth == "fm_voice":
                     sig = dsp.synth_fm_voice(
