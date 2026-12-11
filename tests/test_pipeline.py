@@ -1052,6 +1052,267 @@ class TestGodotAssetPipeline(unittest.TestCase):
         )
         self.assertGreater(band_energy(octave, 100.0, 200.0), band_energy(octave, 200.0, 400.0))
 
+    def test_euclidean_rhythm_matches_published_table_and_rotates_bijectively(self) -> None:
+        """E(hits, steps) must reproduce Toussaint's published rhythms exactly."""
+        published = {
+            (2, 3): [0, 2],
+            (3, 4): [0, 2, 3],
+            (3, 7): [0, 3, 5],
+            (3, 8): [0, 3, 6],
+            (4, 7): [0, 2, 4, 6],
+            (5, 7): [0, 2, 3, 5, 6],
+            (5, 8): [0, 2, 4, 5, 7],
+            (7, 12): [0, 2, 4, 6, 7, 9, 11],
+            (10, 16): [0, 2, 4, 5, 7, 8, 10, 12, 13, 15],
+            (1, 4): [0],
+            (4, 4): [0, 1, 2, 3],
+            (0, 8): [],
+        }
+        for (hits, steps), expected in sorted(published.items()):
+            self.assertEqual(sequences.euclidean_rhythm(hits, steps), expected, msg=f"E({hits},{steps})")
+
+        # onsets are the most even distribution: spacing differs by at most one step
+        for hits in range(1, 13):
+            for steps in range(hits, 17):
+                onsets = sequences.euclidean_rhythm(hits, steps)
+                self.assertEqual(len(onsets), hits)
+                self.assertEqual(onsets, sorted(set(onsets)))
+                gaps = [b - a for a, b in zip(onsets, onsets[1:])]
+                if gaps:
+                    self.assertLessEqual(max(gaps) - min(gaps), 1, msg=f"E({hits},{steps}) not even")
+
+        # rotation is a bijection: steps distinct phases, same cardinality
+        for rotation in range(8):
+            rotated = sequences.euclidean_rhythm(3, 8, rotation)
+            self.assertEqual(len(rotated), 3)
+            self.assertTrue(all(0 <= onset < 8 for onset in rotated))
+        phases = {tuple(sequences.euclidean_rhythm(3, 8, r)) for r in range(8)}
+        self.assertEqual(len(phases), 8)
+        self.assertEqual(sequences.euclidean_rhythm(3, 8, 8), sequences.euclidean_rhythm(3, 8, 0))
+
+        with self.assertRaisesRegex(sequences.SequenceError, "hits must satisfy"):
+            sequences.euclidean_rhythm(9, 8)
+        with self.assertRaisesRegex(sequences.SequenceError, "steps must be >= 1"):
+            sequences.euclidean_rhythm(1, 0)
+
+    def test_euclidean_generator_preserves_polymeter_and_cycles_voices(self) -> None:
+        pool = [48, 51, 55, 58, 62]
+
+        # snap off keeps the exact fractional beats that a 7-cycle needs
+        events = sequences.expand_generator(
+            {
+                "gen": "euclidean",
+                "hits": 3,
+                "steps": 7,
+                "voices": ["rim", "cowbell", "tom_high"],
+                "assign": "cycle",
+                "gain": 0.5,
+                "snap": False,
+                "per_bar": True,
+            },
+            "rhythm",
+            pool,
+            0,
+            2,
+        )
+        beats = sorted({float(ev[1]) for ev in events})
+        self.assertEqual(beats, [0.0, round(3 / 7 * 4.0, 6), round(5 / 7 * 4.0, 6)])
+        self.assertEqual(len(events), 6)  # 3 onsets x 2 bars
+
+        # cycle assignment reaches every voice before repeating, and keeps rotating per bar
+        voices = [ev[2] for ev in events]
+        self.assertEqual(voices, ["rim", "cowbell", "tom_high", "rim", "cowbell", "tom_high"])
+
+        # a sparse pattern cannot collapse onto one slot the way scalar mapping would
+        sparse = sequences.expand_generator(
+            {
+                "gen": "euclidean",
+                "hits": 3,
+                "steps": 8,
+                "voices": ["kick", "clap", "shaker"],
+                "assign": "cycle",
+                "snap": False,
+                "per_bar": True,
+            },
+            "rhythm",
+            pool,
+            0,
+            3,
+        )
+        counts = {voice: sum(1 for ev in sparse if ev[2] == voice) for voice in ("kick", "clap", "shaker")}
+        self.assertEqual(counts, {"kick": 3, "clap": 3, "shaker": 3})
+
+        # determinism: no RNG anywhere in the path
+        again = sequences.expand_generator(
+            {"gen": "euclidean", "hits": 5, "steps": 8, "voices": ["kick", "clap"], "assign": "cycle"},
+            "rhythm",
+            pool,
+            0,
+            4,
+        )
+        self.assertEqual(
+            again,
+            sequences.expand_generator(
+                {"gen": "euclidean", "hits": 5, "steps": 8, "voices": ["kick", "clap"], "assign": "cycle"},
+                "rhythm",
+                pool,
+                0,
+                4,
+            ),
+        )
+
+        with self.assertRaisesRegex(sequences.SequenceError, "unknown rhythm assign mode"):
+            sequences.expand_generator(
+                {"gen": "euclidean", "hits": 3, "steps": 8, "assign": "random"}, "rhythm", pool, 0, 1
+            )
+        with self.assertRaisesRegex(sequences.SequenceError, "has no onsets"):
+            sequences.expand_generator({"gen": "euclidean", "hits": 0, "steps": 8}, "rhythm", pool, 0, 1)
+
+    def test_extended_percussion_voices_render_and_export(self) -> None:
+        sr = 44100
+        rng = np.random.default_rng(2)
+        for name, kwargs in (
+            ("synth_clap", {}),
+            ("synth_cowbell", {}),
+            ("synth_shaker", {}),
+            ("synth_tom", {"low": False}),
+            ("synth_tom", {"low": True}),
+        ):
+            sig = getattr(dsp_mastering, name)(sr, rng, **kwargs)
+            self.assertTrue(sig.ndim == 1 and len(sig) > 0)
+            self.assertTrue(np.all(np.isfinite(sig)))
+            self.assertLessEqual(float(np.max(np.abs(sig))), 1.0, msg=f"{name} clips")
+
+        # toms are pitched apart as documented
+        high = dsp_mastering.synth_tom(sr, rng, low=False)
+        low = dsp_mastering.synth_tom(sr, rng, low=True)
+        def f0(sig: np.ndarray) -> float:
+            win = np.hanning(len(sig))
+            mag = np.abs(np.fft.rfft(sig * win))
+            freqs = np.fft.rfftfreq(len(sig), 1.0 / sr)
+            return float(freqs[int(np.argmax(mag))])
+        self.assertGreater(f0(high), f0(low) * 1.6)
+
+        # every voice is reachable from the renderer and the MIDI exporter
+        spec = {
+            "meta": {"title": "Voices", "bpm": 172, "bars": 2, "seed": 9, "loop": False},
+            "instruments": {
+                "drums": {"style": "none"},
+                "bass": {"synth": "none"},
+                "pad": {"synth": "none"},
+                "arp": {"enabled": False},
+                "lead": {"synth": "none"},
+            },
+            "patterns": {
+                "chords": [[[45, 48, 52], 33]],
+                "lead": [],
+                # 10 voices over 2 bars, 5 onsets per bar on a 0.5-beat grid
+                "rhythm": [
+                    [index // 5, (index % 5) * 0.5, voice, 0.6, 0.0]
+                    for index, voice in enumerate(
+                        (
+                            "kick", "snare", "rim", "hat_closed", "hat_open",
+                            "clap", "tom_high", "tom_low", "cowbell", "shaker",
+                        )
+                    )
+                ],
+            },
+            "dsp": {"delay_beats": 0.0, "reverb_mix": 0.0, "sidechain_depth": 0.0},
+        }
+        stereo, timeline = track_spec.render_track_spec(spec, sr=11025)
+        self.assertTrue(np.all(np.isfinite(stereo)))
+        self.assertGreater(float(np.max(np.abs(stereo))), 0.0)
+        self.assertGreater(len(timeline["kicks"]), 0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "voices.track.json"
+            mid_p = Path(tmp) / "voices.mid"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            track_spec.export_track_midi(spec_p, mid_p, split_drums=True)
+            raw = mid_p.read_bytes()
+            # GM percussion map: 39 clap, 45/50 toms, 56 cowbell, 70 maracas
+            for pitch in (39, 45, 50, 56, 70):
+                self.assertIn(bytes([0x99, pitch]) , raw, msg=f"GM pitch {pitch} missing")
+            self.assertIn(b"drums_toms", raw)
+
+    def test_harmony_limits_can_be_tightened_per_section_but_not_globally(self) -> None:
+        """Section overrides are granularity, not a loophole.
+
+        A section may restate root/scale (modulation) and tighten limits. It may not use a
+        loose local limit to push the global aggregate past the global cap, because the
+        global evaluation always still runs against the global limits.
+        """
+        lead = [[0, 0.0, 60, 1.0], [1, 0.0, 62, 1.0], [2, 0.0, 64, 1.0], [3, 0.0, 66, 1.0]]
+        base = {
+            "meta": {"bpm": 120, "bars": 4, "loop": False},
+            "harmony": {
+                "root": "C",
+                "scale": "major",
+                "policy": "strict",
+                "limits": {"max_outside_scale_rate": 0.0, "max_outside_chord_rate": 1.0},
+            },
+            "patterns": {"chords": [[[60, 64, 67], 48, 0, 2], [[62, 65, 69], 50, 2, 4]], "lead": lead},
+        }
+        # D natural minor section: 66 is outside C major but inside the section's own frame
+        loosened = {
+            **base,
+            "sections": [
+                {"name": "A", "start_bar": 0, "end_bar": 2},
+                {
+                    "name": "B",
+                    "start_bar": 2,
+                    "end_bar": 4,
+                    "harmony": {"root": "D", "scale": "natural_minor", "limits": {"max_outside_scale_rate": 1.0}},
+                },
+            ],
+        }
+        report = harmony.analyze_harmony(loosened)
+        scopes = {diagnostic["scope"] for diagnostic in report["diagnostics"]}
+        self.assertIn("global", scopes)  # the global cap still fires
+        self.assertTrue(
+            any(frame["scale"] == "natural_minor" for frame in report["section_frames"]),
+            report["section_frames"],
+        )
+
+        # a tightened section is held to the tighter bound on its own notes only
+        tightened = {
+            **base,
+            "harmony": {
+                "root": "C",
+                "scale": "major",
+                "policy": "strict",
+                "limits": {"max_outside_scale_rate": 1.0, "max_leap_semitones": 12},
+            },
+            "sections": [
+                {"name": "A", "start_bar": 0, "end_bar": 2},
+                {"name": "B", "start_bar": 2, "end_bar": 4, "harmony": {"limits": {"max_leap_semitones": 2}}},
+            ],
+            "patterns": {
+                "chords": base["patterns"]["chords"],
+                # A jumps 60->72 (12 semitones, exactly the global cap, so A passes);
+                # B jumps 62->74 internally, which only B's tightened cap of 2 rejects
+                "lead": [[0, 0.0, 60, 1.0], [1, 0.0, 72, 1.0], [2, 0.0, 62, 1.0], [3, 0.0, 74, 1.0]],
+            },
+        }
+        tight_report = harmony.analyze_harmony(tightened)
+        leap_hits = [
+            d
+            for d in tight_report["diagnostics"]
+            if d["scope"] == "B" and d["code"] == "harmony.max_leap_semitones"
+        ]
+        self.assertTrue(leap_hits, tight_report["diagnostics"])
+        self.assertEqual(leap_hits[0]["limit"], 2)
+        # the leap is inside section A's own span, so A must not be blamed for it
+        self.assertFalse([d for d in tight_report["diagnostics"] if d["scope"] == "A"])
+
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"bus_filter|harmony|sections\["):
+            track_spec.validate_track_spec(
+                {
+                    **base,
+                    "sections": [{"start_bar": 0, "end_bar": 4, "harmony": {"scale": "mystery"}}],
+                }
+            )
+
     def test_renderer_defaults_match_analog_lead_signature(self) -> None:
         """The renderer's `lead_cfg.get(...)` fallbacks must track the voice's defaults.
 
