@@ -58,15 +58,15 @@
       "amp_release_s": 0.53,
       "cutoff_hz": 3800.0,
       "q": 1.1,
-      "filter_env_hz": 3070.0,
+      "filter_env_hz": 5200.0,
       "filter_attack_s": 0.035,
       "filter_decay_s": 0.22,
-      "filter_sustain": 0.65,
+      "filter_sustain": 0.85,
       "width": 0.65,
       "bus_filter": false,
       "chorus_mix": 0.25,
       "chorus_voices": 3,
-      "drive": 4.0,
+      "drive": 3.0,
       "waveshape_mode": "soft_tanh"
     }
   },
