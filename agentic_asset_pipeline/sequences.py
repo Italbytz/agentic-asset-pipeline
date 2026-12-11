@@ -48,7 +48,10 @@ Step = tuple[float, Payload, float]
 """``(timeFraction, payload, weight)`` with ``timeFraction`` in ``[0, 1)``."""
 
 NOTE_SLOTS = ("lead", "bass", "arp")
-PERCUSSION_VOICES = ("kick", "snare", "rim", "hat_closed", "hat_open")
+PERCUSSION_VOICES = (
+    "kick", "snare", "rim", "hat_closed", "hat_open",
+    "clap", "tom_high", "tom_low", "cowbell", "shaker",
+)
 
 
 class SequenceError(ValueError):
@@ -85,6 +88,33 @@ def radical_inverse(index: int, base: int = 2) -> float:
         denom *= base
         out += digit / denom
     return out
+
+
+def euclidean_rhythm(hits: int, steps: int, rotation: int = 0) -> list[int]:
+    """Onset indices of the Euclidean rhythm E(hits, steps).
+
+    Toussaint's formulation of the Björklund algorithm: the ``hits`` onsets are the
+    positions that divide `steps` as evenly as possible, which is exactly the
+    greatest-common-divisor recursion of Euclid's algorithm read as a bucket
+    distribution. Implemented here as the closed-form membership test
+    ``(i * hits) % steps < hits`` — identical output, no recursion, no allocation, and
+    obviously total for every ``0 <= hits <= steps``.
+
+    Returns the sorted onset indices, so ``E(3, 8) -> [0, 3, 6]`` (tresillo) and
+    ``E(5, 8) -> [0, 2, 4, 5, 7]`` (cinquillo). `rotation` is TidalCycles' `segment`
+    phase offset, applied by index rotation.
+    """
+    if steps < 1:
+        raise SequenceError(f"euclidean steps must be >= 1, got {steps}")
+    if hits < 0 or hits > steps:
+        raise SequenceError(f"euclidean hits must satisfy 0 <= hits <= steps ({steps}), got {hits}")
+    if hits == 0:
+        return []
+    onsets = [i for i in range(steps) if (i * hits) % steps < hits]
+    if rotation:
+        shift = rotation % steps
+        onsets = sorted((i + shift) % steps for i in onsets)
+    return onsets
 
 
 def gasket_gray_bits(index: int) -> int:
@@ -404,6 +434,31 @@ def _subsample(steps: list[Step], n: int | None) -> list[Step]:
     return out
 
 
+def _gen_euclidean(params: dict[str, Any], pool: Sequence[int]) -> list[Step]:
+    """Rhythm family: Euclidean rhythm E(hits, steps) with Tidal-style phase rotation.
+
+    The onsets are the most even distribution of `hits` attacks over `steps` divisions,
+    computed by the closed-form membership test of Toussaint's Euclidean rhythms. Nothing
+    is sampled, so the same declaration always yields the same grid, and the pattern space
+    is small enough to be enumerated exhaustively rather than approximated.
+    """
+    steps = _int(params, "steps", 16)
+    hits = _int(params, "hits", 3)
+    rotation = _int(params, "rotation", 0)
+    onsets = euclidean_rhythm(hits, steps, rotation)
+    if not onsets:
+        raise SequenceError(f"euclidean E({hits},{steps}) has no onsets")
+    weight = _num(params, "weight", 1.0)
+    accent_every = _int(params, "accent_every", 0)
+    out: list[Step] = []
+    for order, onset in enumerate(onsets):
+        level = weight
+        if accent_every > 0 and order % accent_every == 0:
+            level = weight * 1.18
+        out.append((onset / steps, float(order % max(1, len(pool))), level))
+    return out
+
+
 def _gen_arrangement_sweep(params: dict[str, Any], pool: Sequence[int]) -> list[Step]:
     """Lever A: sweep a line arrangement, payload = median-level line index."""
     n = _int(params, "degree", len(pool))
@@ -612,6 +667,13 @@ def _gen_van_der_corput(params: dict[str, Any], pool: Sequence[int]) -> list[Ste
 
 
 GENERATORS: dict[str, dict[str, Any]] = {
+    "euclidean": {
+        "family": "rhythm",
+        "idea": "Euclidean rhythm E(hits, steps): most-even onset distribution with phase rotation",
+        "payload": "index",
+        "fn": _gen_euclidean,
+        "slots": ("rhythm",) + NOTE_SLOTS + ("chords", "curve"),
+    },
     "arrangement_sweep": {
         "family": "geometry",
         "idea": "projective duality + topological sweep of a line arrangement",
@@ -705,7 +767,7 @@ def _fill_lead(steps: list[Step], pool: Sequence[int], bar0: int, bar1: int, par
     for t, payload, weight in steps:
         beat = min(_snap(t * span, params), max(0.0, span - grid))
         for note in _notes_for(payload, pool):
-            out.append([bar0 + int(beat // 4), round(beat % 4.0, 4), note, round(dur * gain * weight, 4)])
+            out.append([bar0 + int(beat // 4), round(beat % 4.0, 6), note, round(dur * gain * weight, 4)])
     out.sort(key=lambda ev: (ev[0], ev[1], ev[2]))
     return out
 
@@ -733,10 +795,10 @@ def _fill_bass(steps: list[Step], pool: Sequence[int], bar0: int, bar1: int, par
             if per_bar:
                 beat = min(_snap(t * 4.0, params), max(0.0, 4.0 - grid))
                 for bar in range(bar0, bar1):
-                    out.append([bar, round(beat, 4), semi, round(dur, 4), level])
+                    out.append([bar, round(beat, 6), semi, round(dur, 4), level])
             else:
                 beat = min(_snap(t * span, params), max(0.0, span - grid))
-                out.append([bar0 + int(beat // 4), round(beat % 4.0, 4), semi, round(dur, 4), level])
+                out.append([bar0 + int(beat // 4), round(beat % 4.0, 6), semi, round(dur, 4), level])
     out.sort(key=lambda ev: (int(ev[0]), float(ev[1]), int(ev[2])))
     return out
 
@@ -791,20 +853,54 @@ def _fill_rhythm(steps: list[Step], pool: Sequence[int], bar0: int, bar1: int, p
     pan = _num(params, "pan", 0.0)
     grid = _num(params, "grid", 0.25)
     per_bar = bool(params.get("per_bar", False))
-    out: list[list[Any]] = []
-    for index, (t, payload, weight) in enumerate(steps):
+    assign = str(params.get("assign", "scalar"))
+    if assign not in {"scalar", "cycle"}:
+        raise SequenceError(f"unknown rhythm assign mode {assign!r}; expected 'scalar' or 'cycle'")
+    # assign voices in the order the events actually sound, so `cycle` is a stable
+    # round-robin over the pattern instead of an artefact of generator emission order
+    steps = sorted(steps, key=lambda step: (step[0], _scalar_for(step[1], pool)))
+
+    def _voice_for(payload: Payload, order: int) -> str:
+        if assign == "cycle":
+            return str(voices[order % len(voices)])
         scalar = _scalar_for(payload, pool)
         slot = int(min(len(voices) - 1, max(0, round(scalar * (len(voices) - 1)))))
-        voice = str(voices[slot])
-        level = round(gain * weight, 4)
-        offset = round(pan * (1.0 if index % 2 == 0 else -1.0), 4)
-        if per_bar:
-            beat = min(_snap(t * 4.0, params), max(0.0, 4.0 - grid))
-            for bar in range(bar0, bar1):
-                out.append([bar, round(beat, 4), voice, level, offset])
-            continue
+        return str(voices[slot])
+
+    out: list[list[Any]] = []
+    if per_bar:
+        # bar-major iteration: the pattern repeats, and the voice rotation continues
+        # forward through time rather than jumping between bars
+        ordered = [
+            (bar, min(_snap(t * 4.0, params), max(0.0, 4.0 - grid)), payload, weight)
+            for bar in range(bar0, bar1)
+            for t, payload, weight in steps
+        ]
+        for order, (bar, beat, payload, weight) in enumerate(sorted(ordered, key=lambda row: (row[0], row[1]))):
+            out.append(
+                [
+                    bar,
+                    round(beat, 6),
+                    _voice_for(payload, order),
+                    round(gain * weight, 4),
+                    round(pan * (1.0 if order % 2 == 0 else -1.0), 4),
+                ]
+            )
+        return out
+
+    emitted = 0
+    for t, payload, weight in steps:
         beat = min(_snap(t * span, params), max(0.0, span - grid))
-        out.append([bar0 + int(beat // 4), round(beat % 4.0, 4), voice, level, offset])
+        out.append(
+            [
+                bar0 + int(beat // 4),
+                round(beat % 4.0, 6),
+                _voice_for(payload, emitted),
+                round(gain * weight, 4),
+                round(pan * (1.0 if emitted % 2 == 0 else -1.0), 4),
+            ]
+        )
+        emitted += 1
     out.sort(key=lambda ev: (int(ev[0]), float(ev[1])))
     return out
 
