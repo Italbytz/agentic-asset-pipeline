@@ -26,6 +26,7 @@ from agentic_asset_pipeline import (
     au_render,
     generate_arcade_loop,
     harmony,
+    instrument_probe,
     logic_patches,
     midi_master,
     qa,
@@ -1361,6 +1362,42 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertEqual(data["generations"][0]["family"], "quasi_random")
         with self.assertRaises(SystemExit):
             sequences.main([])
+
+    def test_instrument_probe_midi_and_wav_analysis(self) -> None:
+        sr = 22050
+        with tempfile.TemporaryDirectory() as tmp:
+            mid_p = Path(tmp) / "probe.mid"
+            wav_p = Path(tmp) / "probe.wav"
+            instrument_probe.write_probe_midi(mid_p)
+            self.assertTrue(mid_p.is_file())
+            tpqn, evs = midi_master.parse_midi(str(mid_p))
+            self.assertEqual(tpqn, 480)
+            note_ons = [e for e in evs if e["kind"] == "midi" and (e["status"] & 0xF0) == 0x90 and e["data"][1] > 0]
+            self.assertEqual(len(note_ons), 10)  # 8 single notes + 2-note dyad
+
+            # Synthesize a deterministic reference WAV matching the probe segments
+            buf = np.zeros((2, int(instrument_probe.PROBE_TOTAL_SEC * sr)), dtype=np.float64)
+            rng = np.random.default_rng(7)
+            for seg in instrument_probe.PROBE_SEGMENTS:
+                dur = seg["dur_s"] + 0.25
+                n_s = int(round(dur * sr))
+                voice = np.zeros(n_s, dtype=np.float64)
+                for note in seg["notes"]:
+                    voice += dsp_mastering.synth_supersaw(dsp_mastering.midi_hz(note), n_s, sr, rng)
+                env = dsp_mastering.adsr_envelope(n_s, sr, attack_s=0.02, decay_s=0.15, sustain=0.65, release_s=0.20, gate_samples=int(round(seg["dur_s"] * sr)))
+                voice = dsp_mastering.svf_filter(voice * env, sr, cutoff_hz=1800.0, q=1.0)
+                st = dsp_mastering.stereo_chorus(voice, sr, mix=0.35)
+                gain = (seg["vel"] / 127.0) * 0.45
+                i0 = int(round(seg["start_s"] * sr))
+                i1 = min(buf.shape[1], i0 + st.shape[1])
+                buf[:, i0:i1] += st[:, : i1 - i0] * gain
+            dsp_mastering.export_audio(buf, sr, str(wav_p), None)
+
+            report = instrument_probe.analyze_probe_wav(wav_p)
+            self.assertGreater(report["stereo_side_mid_ratio"], 0.02)
+            self.assertGreater(report["velocity_gain_ratio_127_vs_35"], 2.0)
+            self.assertEqual(report["suggested_preset"]["osc"], "supersaw")
+            self.assertGreater(report["suggested_preset"]["cutoff_hz"], 500.0)
 
 
 if __name__ == "__main__":
