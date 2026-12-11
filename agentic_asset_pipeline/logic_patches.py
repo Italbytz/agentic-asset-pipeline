@@ -216,6 +216,23 @@ def suggest_logic_mapping(
     )
     has_sub_pad = any(s.get("bass") == "sub_pad" for s in sections)
     has_impacts = bool(fx_cfg.get("impacts"))
+    # a Euclidean or permutation grid may name toms directly, independently of the groove.
+    # Rhythm entries are inspected in *declaration* form here, because this mapper runs on
+    # the raw spec: an explicit event is [bar, beat, voice, gain, pan] while a generator
+    # carries its voice list under "voices".
+    def _declared_voices(entry: Any) -> list[str]:
+        if isinstance(entry, dict):
+            declared = entry.get("voices", [])
+            return [str(v) for v in declared] if isinstance(declared, list) else []
+        if isinstance(entry, (list, tuple)) and len(entry) >= 3:
+            return [str(entry[2])]
+        return []
+
+    has_toms = any(
+        voice in ("tom_high", "tom_low")
+        for entry in spec.get("patterns", {}).get("rhythm", [])
+        for voice in _declared_voices(entry)
+    )
 
     rows: list[dict[str, str]] = []
     if is_dub:
@@ -256,6 +273,18 @@ def suggest_logic_mapping(
             "track": "drums_fx",
             "patch": _pick_verified(["Drums & Percussion -> Electronic Drums -> Big Bang"], cat),
             "alt": _pick_verified(["Drums & Percussion -> Percussion -> Blocks & Bells Performance"], cat),
+        })
+
+    if has_toms:
+        # no dedicated tom patch exists in the verified catalog, so route the track to a
+        # full acoustic kit whose GM map carries the membrane voices, with pitched
+        # hand-percussion as the alternative reading of the same MIDI notes
+        rows.append({
+            "track": "drums_toms",
+            "patch": _pick_verified(
+                ["Drums & Percussion -> Acoustic Drums -> Retro Rock"], cat
+            ),
+            "alt": _pick_verified(["Drums & Percussion -> Percussion -> Timbales Performance"], cat),
         })
 
     if has_sub_pad:

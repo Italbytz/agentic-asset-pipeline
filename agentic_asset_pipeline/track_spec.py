@@ -37,7 +37,10 @@ BASS_SYNTHS = {"none", "sub_pad", "sub_bass", "karplus_strong", "pluck", "polybl
 PAD_SYNTHS = {"none", "supersaw", "drawbar_organ", "polyblep_pulse"}
 ARP_SYNTHS = {"pluck", "karplus_strong"}
 LEAD_SYNTHS = {"none", "analog_lead", "fm_lead", "fm_voice", "karplus_strong", "pluck", "polyblep_pulse"}
-RHYTHM_VOICES = {"kick", "snare", "rim", "hat_closed", "hat_open"}
+RHYTHM_VOICES = {
+    "kick", "snare", "rim", "hat_closed", "hat_open",
+    "clap", "tom_high", "tom_low", "cowbell", "shaker",
+}
 SECTION_OVERRIDES = {
     "drums": DRUM_STYLES,
     "bass": BASS_SYNTHS,
@@ -382,6 +385,11 @@ def _build_drums(
     rim = dsp.synth_rimshot(sr, rng)
     hat_c = dsp.synth_hat(sr, rng, open_=False)
     hat_o = dsp.synth_hat(sr, rng, open_=True)
+    clap = dsp.synth_clap(sr, rng)
+    tom_h = dsp.synth_tom(sr, rng, low=False)
+    tom_l = dsp.synth_tom(sr, rng, low=True)
+    cowbell = dsp.synth_cowbell(sr, rng)
+    shaker = dsp.synth_shaker(sr, rng)
 
     breath_bars = set(int(b) for b in fx_cfg.get("breath_bars", []))
     snare_roll_bars = set(int(b) for b in fx_cfg.get("snare_rolls", []))
@@ -405,6 +413,11 @@ def _build_drums(
             "rim": rim,
             "hat_closed": hat_c,
             "hat_open": hat_o,
+            "clap": clap,
+            "tom_high": tom_h,
+            "tom_low": tom_l,
+            "cowbell": cowbell,
+            "shaker": shaker,
         }
         for voice, beat, gain, pan in _drum_events_for_bar(
             bar,
@@ -1231,10 +1244,12 @@ def export_track_midi(
         snare_kit = 24 if per_track_drum_kits else drum_kit
         hats_kit = 16 if per_track_drum_kits else drum_kit
         fx_kit = 48 if per_track_drum_kits else drum_kit
+        toms_kit = 8 if per_track_drum_kits else drum_kit  # GM kit 8 = "Rock" toms
         tracks: dict[str, list[tuple[int, bytes]]] = {
             "drums_kick": [(0, bytes([0xC9, kick_kit]))],
             "drums_snare": [(0, bytes([0xC9, snare_kit]))],
             "drums_hats": [(0, bytes([0xC9, hats_kit]))],
+            "drums_toms": [(0, bytes([0xC9, toms_kit]))],
             "drums_fx": [(0, bytes([0xC9, fx_kit]))],
             "bass_sub": [(0, bytes([0xC5, 38]))],
             "bass": [(0, bytes([0xC1, bass_prog]))],
@@ -1260,6 +1275,10 @@ def export_track_midi(
             return "drums_snare"
         if pitch in (42, 44, 46):
             return "drums_hats"
+        if pitch == 39:
+            return "drums_snare"  # hand clap belongs with the backbeat voices
+        if pitch in (45, 47, 48, 50):
+            return "drums_toms"
         return "drums_fx"
 
     def add_note(tname: str, ch: int, start_t: int, dur_t: int, pitch: int, vel: int = 100) -> None:
@@ -1316,12 +1335,18 @@ def export_track_midi(
         if bar in impact_bars:
             add_note("drums", 9, b0, 240, 49, 108)  # Crash cymbal on act drops
 
+        # GM percussion map (channel 9): 39 Hand Clap, 45/50 Toms, 56 Cowbell, 70 Maracas
         voice_pitch = {
             "kick": 36,
             "snare": 38,
             "rim": 37,
             "hat_closed": 42,
             "hat_open": 46,
+            "clap": 39,
+            "tom_low": 45,
+            "tom_high": 50,
+            "cowbell": 56,
+            "shaker": 70,
         }
         voice_duration = {
             "kick": 120,
@@ -1329,6 +1354,11 @@ def export_track_midi(
             "rim": 100,
             "hat_closed": 60,
             "hat_open": 80,
+            "clap": 90,
+            "tom_low": 140,
+            "tom_high": 120,
+            "cowbell": 90,
+            "shaker": 50,
         }
         for event in _drum_events_for_bar(
             bar,
