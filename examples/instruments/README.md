@@ -25,4 +25,4 @@ This directory provides standardized Ogg Vorbis audio previews for every built-i
 | Synth ID | Roles | Character & Typical Use | Preview |
 |---|---|---|---|
 | `sub_bass` | `bass` | Deep mono sub-bass with `tanh`-warmed upper harmonics (`warmth`, `release_s`) | [sub_bass.ogg](sub_bass.ogg) |
-| `drums_kit` | `drums`, `rhythm` | Isolated hits (kick, snare, rimshot, closed hat, open hat, impact) followed by a 2-bar beat | [drums_kit.ogg](drums_kit.ogg) |
+| `drums_kit` | `drums`, `rhythm` | Isolated hits (kick, snare, clap, rimshot, tom high/low, cowbell, shaker, closed/open hat, impact) followed by a 2-bar beat | [drums_kit.ogg](drums_kit.ogg) |
