@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 import tempfile
 import unittest
 import wave
@@ -22,6 +23,7 @@ from agentic_asset_pipeline import (
     write_ppm,
 )
 from agentic_asset_pipeline import (
+    au_render,
     generate_arcade_loop,
     harmony,
     logic_patches,
@@ -1017,6 +1019,137 @@ class TestGodotAssetPipeline(unittest.TestCase):
         # degenerate inputs stay safe
         self.assertEqual(dsp_mastering.synth_analog_lead(293.66, 0.0, sr, rng).shape, (2, 0))
         self.assertEqual(dsp_mastering.synth_analog_lead(0.0, dur, sr, rng).shape, (2, n))
+
+    def test_analog_lead_detune_is_in_cents_not_semitones(self) -> None:
+        """Regression: `detune_cents` was once divided by 12 instead of 1200.
+
+        That turned a 16-cent unison spread into a 16-*semitone* drop, dumping most of the
+        voice's energy near 116 Hz on a D4 and making the lead sound weak and muddy.
+        """
+        sr = 44100
+        freq = 293.66
+        dur = 0.4
+        n = int(round(dur * sr))
+        win = np.hanning(n)
+
+        def band_energy(sig: np.ndarray, lo: float, hi: float) -> float:
+            mono = sig.mean(axis=0)
+            mag = np.abs(np.fft.rfft(mono * win))
+            freqs = np.fft.rfftfreq(n, 1.0 / sr)
+            return float(np.mean(mag[(freqs >= lo) & (freqs < hi)] ** 2))
+
+        spread = dsp_mastering.synth_analog_lead(
+            freq, dur, sr, np.random.default_rng(5), voices=3, detune_cents=16.0, sub_level=0.0
+        )
+        # a 16-cent spread must stay inside the 200-400 Hz band, never reach the sub-octave
+        self.assertGreater(band_energy(spread, 200.0, 400.0), band_energy(spread, 100.0, 200.0) * 50.0)
+
+        # 1200 cents is exactly one octave: the sub-oscillator at sub_level 1.0 then dominates
+        # the 100-200 Hz band with the D3 fundamental (146.8 Hz)
+        octave = dsp_mastering.synth_analog_lead(
+            freq, dur, sr, np.random.default_rng(5), voices=1, sub_level=1.0, sub_octave=1
+        )
+        self.assertGreater(band_energy(octave, 100.0, 200.0), band_energy(octave, 200.0, 400.0))
+
+    def test_renderer_defaults_match_analog_lead_signature(self) -> None:
+        """The renderer's `lead_cfg.get(...)` fallbacks must track the voice's defaults.
+
+        Otherwise a measured default fixed in `dsp_mastering` is silently overridden by a
+        stale literal in `track_spec`, which is exactly how the unison-detune bug survived.
+        """
+        import inspect
+        import re
+
+        signature = inspect.signature(dsp_mastering.synth_analog_lead)
+        source = (
+            Path(__file__).resolve().parent.parent
+            / "agentic_asset_pipeline"
+            / "track_spec.py"
+        ).read_text(encoding="utf-8")
+        start = source.index('elif cur_lead_synth == "analog_lead":')
+        block = source[start : source.index('elif cur_lead_synth == "fm_voice":', start)]
+
+        for name, parameter in signature.parameters.items():
+            if name in ("freq", "dur", "sr", "rng"):
+                continue
+            if parameter.default is inspect.Parameter.empty:
+                continue
+            found = re.search(rf'lead_cfg\.get\("{name}", (.+?)\)', block)
+            self.assertIsNotNone(found, f"renderer never reads lead_cfg['{name}']")
+            literal = found.group(1).strip().strip(chr(34)).strip(chr(39))
+            if isinstance(parameter.default, str):
+                self.assertEqual(literal, parameter.default, name)
+            else:
+                self.assertAlmostEqual(float(literal), float(parameter.default), places=6, msg=name)
+
+    def test_au_render_helper_builds_and_profiles(self) -> None:
+        """Pillar 4: offline AudioUnit rendering, skipped when no instrument is installed."""
+        if sys.platform != "darwin":
+            self.skipTest("AudioUnit rendering needs macOS")
+        try:
+            instruments = au_render.list_audio_unit_instruments()
+        except (au_render.MissingDependencyError, au_render.AudioUnitRenderError) as exc:
+            self.skipTest(f"no AudioUnit toolchain available: {exc}")
+        if not instruments:
+            self.skipTest("no music-device AudioUnit installed")
+
+        name = instruments[0]["name"]
+        self.assertTrue(name)
+        self.assertIsNotNone(au_render.find_instrument(name.split(":")[-1].strip()[:6]))
+
+        stereo, sr, report = au_render.render_au_note(name, 62, duration_s=0.6, tail_s=0.4)
+        self.assertEqual(sr, 44100)
+        self.assertEqual(stereo.shape[0], 2)
+        self.assertGreater(stereo.shape[1], 40000)
+        self.assertTrue(np.all(np.isfinite(stereo)))
+        self.assertGreater(float(np.max(np.abs(stereo))), 1e-4, "render was silent")
+        self.assertEqual(report["instrument"], name)
+
+        profile = au_render.spectral_profile(stereo, sr, start_s=0.25, end_s=0.75)
+        self.assertEqual(len(profile["bands"]), len(au_render.BAND_EDGES))
+        self.assertAlmostEqual(sum(profile["bands"].values()), 1.0, places=2)
+        self.assertGreaterEqual(profile["crest"], 1.0)
+
+        voice = np.stack(
+            [
+                dsp_mastering.synth_supersaw(
+                    dsp_mastering.midi_hz(62), int(1.0 * sr), sr, np.random.default_rng(1)
+                )
+            ]
+            * 2
+        )
+        comparison = au_render.compare_voice_to_instrument(
+            voice, sr, name, 62, duration_s=0.6, tail_s=0.4
+        )
+        self.assertGreaterEqual(comparison["l1_band_distance"], 0.0)
+        self.assertLessEqual(comparison["l1_band_distance"], 2.0)
+        self.assertIn("worst_band", comparison)
+
+    def test_au_render_rejects_unknown_instrument(self) -> None:
+        if sys.platform != "darwin":
+            self.skipTest("AudioUnit rendering needs macOS")
+        with self.assertRaises(au_render.MissingDependencyError):
+            au_render.render_au_note("Definitely Not A Synth 9000", 62)
+
+    def test_synth_analog_lead_defaults_match_measured_instrument_shape(self) -> None:
+        """The shipped defaults were fitted to a real instrument; guard the fit from drift."""
+        sr = 44100
+        freq = dsp_mastering.midi_hz(62)
+        voice = dsp_mastering.synth_analog_lead(freq, 1.6, sr, np.random.default_rng(3))
+        mono = voice.mean(axis=0)
+        win = np.hanning(len(mono))
+        mag = np.abs(np.fft.rfft(mono * win))
+        freqs = np.fft.rfftfreq(len(mono), 1.0 / sr)
+        edges = au_render.BAND_EDGES
+        energy = np.array(
+            [float(np.sqrt(np.mean(mag[(freqs >= lo) & (freqs < hi)] ** 2))) for lo, hi in edges]
+        )
+        shape = energy / max(energy.sum(), 1e-12)
+        # measured Surge XT reference for the same note
+        reference = np.array([0.0, 0.5637, 0.2001, 0.1309, 0.0588, 0.0312, 0.0153])
+        self.assertLess(float(np.abs(shape - reference).sum()), 0.15)
+        # and the width the reference does not have
+        self.assertLess(float(np.corrcoef(voice[0], voice[1])[0, 1]), 0.6)
 
     def test_parametric_eq_is_targeted_and_linear(self) -> None:
         sr = 44100
