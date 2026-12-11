@@ -1,0 +1,352 @@
+{
+  "meta": {
+    "title": "Cinquillo Engine",
+    "style": "Algorave Euclidean Showcase (12-Bar, 172 BPM)",
+    "bpm": 172,
+    "bars": 12,
+    "seed": 2004,
+    "loop": false,
+    "swing": 0.0
+  },
+  "harmony": {
+    "root": "A",
+    "scale": "natural_minor",
+    "policy": "strict",
+    "limits": {
+      "max_outside_scale_rate": 0.0,
+      "max_outside_chord_rate": 0.12,
+      "max_strong_beat_outside_chord_rate": 0.0,
+      "max_leap_semitones": 12,
+      "max_outside_chord_run": 1
+    }
+  },
+  "instruments": {
+    "drums": {
+      "style": "none"
+    },
+    "bass": {
+      "synth": "polyblep_pulse",
+      "duty": 0.3,
+      "gain": 0.4,
+      "drive": 1.9,
+      "waveshape_mode": "asym_tube",
+      "cutoff_hz": 900.0,
+      "q": 1.6,
+      "filter_env_hz": 1400.0,
+      "filter_sustain": 0.18
+    },
+    "pad": {
+      "synth": "polyblep_pulse",
+      "duty": 0.46,
+      "gain": 0.22,
+      "drive": 1.12,
+      "cutoff_hz": 2100.0,
+      "q": 0.8,
+      "lfo_to_cutoff": 700.0,
+      "lfo_rate_beats": 4.0,
+      "chorus_mix": 0.4,
+      "chorus_voices": 4
+    },
+    "arp": {
+      "enabled": true,
+      "synth": "pluck",
+      "gain": 0.2,
+      "decay": 16.0,
+      "chorus_mix": 0.2
+    },
+    "lead": {
+      "synth": "analog_lead",
+      "gain": 0.52,
+      "voices": 3,
+      "detune_cents": 20.0,
+      "pulse_mix": 0.3,
+      "sub_level": 0.0,
+      "cutoff_hz": 4600.0,
+      "q": 1.2,
+      "filter_env_hz": 5200.0,
+      "filter_sustain": 0.75,
+      "bus_filter": false,
+      "drive": 4.0,
+      "waveshape_mode": "soft_tanh",
+      "chorus_mix": 0.16,
+      "chorus_voices": 3
+    }
+  },
+  "sections": [
+    {
+      "name": "I \u00b7 TRESILLO ENGINE",
+      "start_bar": 0,
+      "end_bar": 4,
+      "drums": "none",
+      "pad": "polyblep_pulse",
+      "arp": "pluck",
+      "lead": "none",
+      "pad_gain": 0.7,
+      "arp_gain": 0.4,
+      "lead_gain": 0.0,
+      "bass_gain": 0.0
+    },
+    {
+      "name": "II \u00b7 CINQUILLO LOCK",
+      "start_bar": 4,
+      "end_bar": 8,
+      "drums": "none",
+      "pad": "polyblep_pulse",
+      "arp": "pluck",
+      "lead": "analog_lead",
+      "pad_gain": 0.85,
+      "arp_gain": 0.7,
+      "lead_gain": 0.9,
+      "bass_gain": 0.9
+    },
+    {
+      "name": "III \u00b7 POLYMETER BREAK",
+      "start_bar": 8,
+      "end_bar": 12,
+      "drums": "none",
+      "pad": "supersaw",
+      "arp": "karplus_strong",
+      "lead": "analog_lead",
+      "pad_gain": 1.0,
+      "arp_gain": 0.95,
+      "lead_gain": 1.0,
+      "bass_gain": 1.05
+    }
+  ],
+  "fx": {
+    "impacts": [
+      4,
+      8
+    ],
+    "risers": [
+      3,
+      7
+    ],
+    "snare_rolls": [
+      7
+    ],
+    "breath_bars": [
+      7
+    ],
+    "final_kicks": [
+      8
+    ],
+    "fade_out_bar": 11,
+    "fade_out_rate": 0.5
+  },
+  "patterns": {
+    "chords": [
+      [
+        [
+          45,
+          48,
+          52,
+          57
+        ],
+        33,
+        0,
+        3
+      ],
+      [
+        [
+          43,
+          47,
+          50,
+          55
+        ],
+        31,
+        3,
+        6
+      ],
+      [
+        [
+          45,
+          48,
+          52,
+          57
+        ],
+        33,
+        6,
+        9
+      ],
+      [
+        [
+          41,
+          45,
+          48,
+          53
+        ],
+        29,
+        9,
+        12
+      ]
+    ],
+    "bass_pattern": [
+      {
+        "gen": "euclidean",
+        "hits": 7,
+        "steps": 12,
+        "pitches": [
+          33,
+          36,
+          40,
+          45
+        ],
+        "assign": "cycle",
+        "voices": [
+          "kick"
+        ],
+        "dur": 0.22,
+        "gain": 0.95,
+        "grid": 0.08333333333333333,
+        "snap": false,
+        "per_bar": true,
+        "accent_every": 3
+      }
+    ],
+    "arp_step_beats": 0.25,
+    "rhythm": [
+      {
+        "gen": "euclidean",
+        "bars": [
+          0,
+          12
+        ],
+        "hits": 5,
+        "steps": 8,
+        "voices": [
+          "kick",
+          "clap",
+          "hat_closed",
+          "snare",
+          "shaker"
+        ],
+        "assign": "cycle",
+        "gain": 0.72,
+        "pan": 0.18,
+        "grid": 0.5,
+        "snap": false,
+        "per_bar": true
+      },
+      {
+        "gen": "euclidean",
+        "bars": [
+          4,
+          12
+        ],
+        "hits": 3,
+        "steps": 7,
+        "voices": [
+          "rim",
+          "cowbell",
+          "tom_high"
+        ],
+        "assign": "cycle",
+        "gain": 0.55,
+        "pan": 0.26,
+        "snap": false,
+        "per_bar": true,
+        "rotation": 1
+      },
+      {
+        "gen": "euclidean",
+        "bars": [
+          8,
+          12
+        ],
+        "hits": 7,
+        "steps": 12,
+        "voices": [
+          "tom_low",
+          "hat_open",
+          "cowbell",
+          "shaker"
+        ],
+        "assign": "cycle",
+        "gain": 0.5,
+        "pan": 0.22,
+        "snap": false,
+        "per_bar": true,
+        "rotation": 2
+      },
+      {
+        "gen": "van_der_corput",
+        "bars": [
+          8,
+          12
+        ],
+        "bits": 3,
+        "steps": 8,
+        "voices": [
+          "shaker",
+          "rim"
+        ],
+        "pitches": [
+          45,
+          48,
+          52
+        ],
+        "gain": 0.34,
+        "pan": 0.3,
+        "grid": 0.25,
+        "per_bar": true
+      }
+    ],
+    "lead": [
+      {
+        "gen": "arrangement_sweep",
+        "bars": [
+          4,
+          12
+        ],
+        "pitches": [
+          69,
+          72,
+          74,
+          76,
+          77,
+          79,
+          81
+        ],
+        "degree": 6,
+        "dur": 0.5,
+        "gain": 0.9,
+        "grid": 0.25,
+        "follow_chord": true
+      }
+    ]
+  },
+  "dsp": {
+    "sidechain_depth": 0.62,
+    "sidechain_release": 11.0,
+    "delay_beats": 0.75,
+    "delay_fb": 0.34,
+    "delay_damp_hz": 2600.0,
+    "delay_hp_hz": 200.0,
+    "reverb_length_s": 2.4,
+    "reverb_rt60": 2.1,
+    "reverb_mix": 0.34,
+    "mid_side_mono_hz": 120.0,
+    "mid_side_width": 1.3,
+    "drive": 1.5,
+    "peak": 0.9,
+    "pad_cutoff_points": [
+      [
+        0.0,
+        700.0
+      ],
+      [
+        0.33,
+        2600.0
+      ],
+      [
+        0.66,
+        4200.0
+      ],
+      [
+        1.0,
+        1400.0
+      ]
+    ]
+  }
+}

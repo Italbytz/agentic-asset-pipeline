@@ -37,6 +37,7 @@ Key environment variables:
 - **`audio.py` & `textures.py`**:
   - Core helpers for SoundFont discovery (`find_soundfont`), MIDI note construction (`add_midi_note`), WAV normalization (`normalize_wav`), `render_midi_loop`, `save_dsp_ogg`, and normal-map / PPM export (`generate_normal_map`, `write_ppm`).
 - **`dsp_mastering.py`**:
+  - Percussion voices: `synth_kick`, `synth_snare`, `synth_hat` (closed/open), `synth_rimshot`, plus `synth_clap`, `synth_tom` (high/low), `synth_cowbell`, `synth_shaker` — ten `patterns.rhythm` voices in total, exported on the GM percussion map (39/45/50/56/70) and routed to a verified `drums_toms` track.
   - Synthesis building blocks: `polyblep_saw`, `polyblep_pulse`, `synth_supersaw`, `synth_analog_lead` (unison-detuned PolyBLEP saw+pulse brass lead: `detune_cents` is in **cents** (÷1200), per-note SVF filter bloom, native stereo width, and a `sub_level` that defaults to 0 because the measured reference has no energy below 200 Hz), `synth_fm_voice`, `synth_fm_lead`, `synth_pluck`, `synth_karplus_strong`, `synth_drawbar_organ`, `synth_sub_bass`, `synth_kick`, `synth_snare`, `synth_hat`, `synth_rimshot`
   - Tonal shaping: `parametric_eq` (peak EQ as `dry + (gain-1) * bandpass(dry)`, unity-transparent) for targeted presence lifts that per-note filter envelopes cannot provide
   - Modulation & Studio DSP: `adsr_envelope`, `lfo_signal`, `svf_filter` (ZDF-SVF), `waveshape` (2× oversampling), `stereo_chorus`, `stft_filter`, `pingpong_delay` (with optional lowpass/highpass damping), `sidechain_duck`, `make_stereo_reverb_ir` + `fft_convolve`, `mid_side_shape`, `repair_loop_seam`, `master_limit`
@@ -70,9 +71,10 @@ Key environment variables:
     render-track tracks/chronolattice.track.json --out-dir /tmp/out --ogg --midi --logic-midi
     ```
 - **`sequences.py`** (CLI: `sequence-gen` – Deterministic Pattern Generators):
-  - Lets a composition declare *deterministic algorithms* instead of hand-placed notes across seven generator families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`) filling the `lead`, `bass`, `arp`, `chords`, `rhythm`, and `dsp.*_curve` slots.
+  - Lets a composition declare *deterministic algorithms* instead of hand-placed notes across eight generator families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`, `euclidean`) filling the `lead`, `bass`, `arp`, `chords`, `rhythm`, and `dsp.*_curve` slots.
   - **No RNG is ever consulted**: expansion is a pure function of the declaration, so the same spec yields bit-identical events on every machine and every run. Exact computations are bounded by guardrails (e.g. subset-sum support ≤ 20 000, best-subset p ≤ 14, SJT degree ≤ 6) and **raise** rather than silently degrading to Monte-Carlo approximations.
   - `expand_spec()` materialises every declaration into explicit tuples before validation (idempotent), records one provenance row per expansion under `spec["generations"]`, and offers `project_to_chord()` (`follow_chord: true`) to snap generated lead notes onto the nearest pitch class of the active chord.
+  - **`euclidean(hits, steps, rotation)`** (family `rhythm`) realises Toussaint's Euclidean rhythms — `E(3,8)` tresillo, `E(5,8)` cinquillo, `E(3,7)` yerkyto, `E(5,7)` benga — as the most even onset distribution, computed by the closed-form test `(i * hits) % steps < hits`. `rotation` is TidalCycles' phase offset and is a bijection over the `steps` phases. Declare `"snap": false` to keep the exact fractional beats a non-power-of-two cycle needs (`E(3,7)` lands on beats 0, 1.714286, 2.857143; snapping to a 0.25 grid would cost up to 0.107 beats of drift and destroy the polymeter). `"assign": "cycle"` walks the voice list round-robin in chronological order, so a sparse pattern cannot collapse onto one or two slots.
   - Example declaration:
     ```json
     "lead": [
@@ -91,6 +93,7 @@ Key environment variables:
   - Reports outside-scale and outside-chord rates, strong-beat violations, melodic leaps, and consecutive non-chord tones as structured JSON or human-readable output.
   - A `guided` policy reports findings without changing rendering; `strict` policies fail track validation. Use `--strict` in CI or agent workflows.
   - Expands `sequences.py` generator declarations first and honours explicit per-bar chord segments, so an algorithm-written melody is judged against exactly the events the renderer hears.
+  - **Per-section harmony frames**: a section may restate `root`/`scale` (a modulation) and override `limits` locally. Overrides are *granularity, not a loophole* — the global evaluation always still runs against the global limits, so a loose local limit cannot push the aggregate past the global cap, while a tightened section is held to the tighter bound on its own notes only. Diagnostics carry a `scope` naming the section, and the report exposes `section_frames`.
   - Example declaration:
     ```json
     "harmony": {
