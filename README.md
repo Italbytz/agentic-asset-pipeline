@@ -155,6 +155,8 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 ## Full-Stack Composition Showcases
 
+[`examples/celestial_horizon/`](examples/celestial_horizon/README.md) contains a 77.4-second F#-minor demoscene trance composition showcasing the calibrated preset registry, Euclidean ghost percussion, strict harmony guardrails, and `audio-qa` mastering verification (`-13.43 LUFS`, `-1.069 dBTP`).
+
 [`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
 
 [`examples/lattice_ignition/`](examples/lattice_ignition/README.md) is a compact 30.5-second lead-voice study that answers, with measurements, whether a SoundFont is a hard ceiling. It is not: pillar 4 renders Surge XT offline and `synth_analog_lead` reaches **L1 0.068** of it while keeping stereo width the reference lacks. The study also documents the real blocker - a cents-vs-semitones unit bug that put 40 % of the lead energy below 200 Hz - plus the finding that a peak-normalising master makes lead *level* irrelevant while lead *placement* is not.
