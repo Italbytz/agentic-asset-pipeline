@@ -606,13 +606,19 @@ def synth_drawbar_organ(
     chorus_depth: float = 0.0025,
     key_click: float = 0.0,
     rotary_depth: float = 0.0,
+    rotary_rate: float | None = None,
+    percussion_level: float = 0.0,
+    percussion_harmonic: float = 3.0,
+    percussion_decay_s: float = 0.14,
+    overdrive: float = 0.0,
 ) -> np.ndarray:
-    """Synthesize a stereo 9-drawbar Hammond-style organ with optional key-click and rotary."""
+    """Synthesize a stereo 9-drawbar Hammond-style organ with percussion, tube overdrive, key-click, and Leslie rotary."""
     n = max(2, int(dur * sr))
     t = np.arange(n) / sr
     ratios = (0.5, 1.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
-    lfo_l = 1.0 + chorus_depth * np.sin(2.0 * np.pi * chorus_rate * t)
-    lfo_r = 1.0 + chorus_depth * np.sin(2.0 * np.pi * chorus_rate * t + np.pi * 0.65)
+    rate = float(chorus_rate if rotary_rate is None else rotary_rate)
+    lfo_l = 1.0 + chorus_depth * np.sin(2.0 * np.pi * rate * t)
+    lfo_r = 1.0 + chorus_depth * np.sin(2.0 * np.pi * rate * t + np.pi * 0.65)
     ph_l = 2.0 * np.pi * np.cumsum(freq * lfo_l) / sr
     ph_r = 2.0 * np.pi * np.cumsum(freq * lfo_r) / sr
 
@@ -624,12 +630,33 @@ def synth_drawbar_organ(
             sig_l += weight * np.sin(ratio * ph_l)
             sig_r += weight * np.sin(ratio * ph_r)
 
+    sig_l /= weight_sum
+    sig_r /= weight_sum
+
+    # Classic Hammond harmonic percussion (2nd or 3rd harmonic fast exponential decay)
+    if percussion_level > 0.0:
+        p_env = np.exp(-t / max(0.015, float(percussion_decay_s))) * float(percussion_level)
+        p_h = float(percussion_harmonic)
+        sig_l += p_env * np.sin(p_h * ph_l)
+        sig_r += p_env * np.sin(p_h * ph_r)
+
+    # Subtle asymmetric tube overdrive + warm Leslie speaker cabinet rolloff
+    if overdrive > 0.0:
+        drive = 1.0 + 3.2 * float(np.clip(overdrive, 0.0, 1.0))
+        bias = 0.08 * float(np.clip(overdrive, 0.0, 1.0))
+        sig_l = np.tanh(drive * sig_l + bias) - np.tanh(bias)
+        sig_r = np.tanh(drive * sig_r + bias) - np.tanh(bias)
+        sig_l = _one_pole_lp(sig_l, sr, 2400.0)
+        sig_r = _one_pole_lp(sig_r, sr, 2400.0)
+
+    # Rotary Leslie speaker AM + stereo phase offset
     if rotary_depth > 0.0:
-        sig_l = sig_l * (1.0 + rotary_depth * np.sin(2.0 * np.pi * chorus_rate * t))
-        sig_r = sig_r * (1.0 + rotary_depth * np.sin(2.0 * np.pi * chorus_rate * t + np.pi))
+        rd = float(np.clip(rotary_depth, 0.0, 0.65))
+        sig_l = sig_l * (1.0 + rd * np.sin(2.0 * np.pi * rate * t))
+        sig_r = sig_r * (1.0 + rd * np.sin(2.0 * np.pi * rate * t + np.pi * 0.75))
 
     env = np.clip(t / 0.006, 0.0, 1.0) * np.clip((dur - t) / 0.03, 0.0, 1.0)
-    out = np.stack([sig_l, sig_r]) * (env / weight_sum)
+    out = np.stack([sig_l, sig_r]) * env
     if key_click > 0.0:
         click_n = min(n, max(8, int(round(0.012 * sr))))
         tc = np.arange(click_n, dtype=np.float64) / sr

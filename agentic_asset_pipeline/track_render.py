@@ -577,6 +577,11 @@ def render_track_with_stems(
                         key_click = float(pad_cfg.get("key_click", 0.0))
                         rotary_depth = float(pad_cfg.get("rotary_depth", 0.0))
                         chorus_rate = float(pad_cfg.get("chorus_rate", 2.2))
+                        rotary_rate = pad_cfg.get("rotary_rate")
+                        percussion_level = float(pad_cfg.get("percussion_level", 0.0))
+                        percussion_harmonic = float(pad_cfg.get("percussion_harmonic", 3.0))
+                        percussion_decay_s = float(pad_cfg.get("percussion_decay_s", 0.14))
+                        overdrive = float(pad_cfg.get("overdrive", 0.0))
                         for m in chord_notes:
                             org = dsp.synth_drawbar_organ(
                                 dsp.midi_hz(m),
@@ -586,13 +591,31 @@ def render_track_with_stems(
                                 chorus_rate=chorus_rate,
                                 key_click=key_click,
                                 rotary_depth=rotary_depth,
+                                rotary_rate=float(rotary_rate) if rotary_rate is not None else None,
+                                percussion_level=percussion_level,
+                                percussion_harmonic=percussion_harmonic,
+                                percussion_decay_s=percussion_decay_s,
+                                overdrive=overdrive,
                             )
                             dsp.place_stereo(pad, org, b_start, sr, gain=pad_gain * sec_pad_g * 0.42)
                         if pad_skank:
                             for bt in range(4):
                                 sk_t = b_start + (bt + 0.5) * beat_sec
                                 for m in chord_notes:
-                                    sk = dsp.synth_drawbar_organ(dsp.midi_hz(m), 0.24 * beat_sec, sr)
+                                    sk = dsp.synth_drawbar_organ(
+                                        dsp.midi_hz(m),
+                                        0.24 * beat_sec,
+                                        sr,
+                                        drawbars=drawbars,
+                                        chorus_rate=chorus_rate,
+                                        key_click=key_click,
+                                        rotary_depth=rotary_depth,
+                                        rotary_rate=float(rotary_rate) if rotary_rate is not None else None,
+                                        percussion_level=percussion_level,
+                                        percussion_harmonic=percussion_harmonic,
+                                        percussion_decay_s=percussion_decay_s,
+                                        overdrive=overdrive,
+                                    )
                                     dsp.place_stereo(pad, sk, sk_t, sr, gain=pad_gain * sec_pad_g * 0.82)
 
             for b_idx in range(bars_per_chord):

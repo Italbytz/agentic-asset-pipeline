@@ -1,25 +1,31 @@
 {
   "id": "rotary_drawbar_organ",
   "role": "pad",
-  "description": "Warm lower-drawbar jazz organ with subtle rotary chorus and minimal velocity sensitivity.",
+  "description": "Warm Hammond-style jazz organ (888 drawbars, 3rd-harmonic percussion, subtle tube overdrive, and fast Leslie rotary).",
   "params": {
     "synth": "drawbar_organ",
     "gain": 0.36,
-    "cutoff_hz": 590.3969,
+    "cutoff_hz": 1570.5996,
     "q": 0.7,
-    "chorus_mix": 0.309,
+    "chorus_mix": 0.0,
     "chorus_voices": 2,
     "filter_poles": 2,
     "drawbars": [
-      0.25,
-      0.3,
+      0.4,
       1.0,
-      0.1688,
+      0.93,
+      0.2,
       0.0,
       0.0,
       0.0,
       0.0,
       0.0
-    ]
+    ],
+    "percussion_level": 0.3609,
+    "percussion_decay_s": 0.05,
+    "overdrive": 0.0,
+    "rotary_depth": 0.1125,
+    "rotary_rate": 6.068,
+    "percussion_harmonic": 3.0
   }
 }
