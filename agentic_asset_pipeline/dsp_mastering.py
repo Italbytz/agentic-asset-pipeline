@@ -105,30 +105,62 @@ def place_stereo(
     buf[:, idx:end] += sig[:, : end - idx] * gain
 
 
-def synth_kick(sr: int, rng: np.random.Generator) -> np.ndarray:
-    """Synthesize an 808-style punchy kick with pitch sweep and click transient."""
-    t = np.arange(int(0.5 * sr)) / sr
-    freq = 44.0 + 115.0 * np.exp(-t * 26.0) + 270.0 * np.exp(-t * 180.0)
+def synth_kick(
+    sr: int,
+    rng: np.random.Generator,
+    *,
+    base_hz: float = 44.0,
+    body_decay: float = 5.4,
+    click_level: float = 0.35,
+    drive: float = 1.8,
+) -> np.ndarray:
+    """Synthesize a punchy electronic kick with pitch sweep and click transient."""
+    dur = max(0.35, min(1.2, 3.0 / max(1.0, body_decay)))
+    t = np.arange(int(dur * sr)) / sr
+    freq = base_hz + 115.0 * np.exp(-t * 26.0) + 270.0 * np.exp(-t * 180.0)
     phase = 2.0 * np.pi * np.cumsum(freq) / sr
-    body = np.sin(phase) * np.exp(-t * 5.4)
-    click = rng.standard_normal(len(t)) * np.exp(-t * 420.0) * 0.35
-    return np.tanh(1.8 * (body + click)) * 0.95
+    body = np.sin(phase) * np.exp(-t * body_decay)
+    click = rng.standard_normal(len(t)) * np.exp(-t * 420.0) * click_level
+    return np.tanh(drive * (body + click)) * 0.95
 
 
-def synth_snare(sr: int, rng: np.random.Generator) -> np.ndarray:
+def synth_snare(
+    sr: int,
+    rng: np.random.Generator,
+    *,
+    tone_hz: float = 188.0,
+    noise_decay: float = 12.5,
+    noise_mix: float = 0.7,
+    stereo_width: float = 0.0,
+) -> np.ndarray:
     """Synthesize a snappy electronic snare with dual body tones and noise."""
-    t = np.arange(int(0.36 * sr)) / sr
+    dur = max(0.25, min(0.8, 4.5 / max(1.0, noise_decay)))
+    t = np.arange(int(dur * sr)) / sr
     tone = (
-        np.sin(2.0 * np.pi * 188.0 * t) * np.exp(-t * 24.0) * 0.55
-        + np.sin(2.0 * np.pi * 334.0 * t) * np.exp(-t * 32.0) * 0.25
+        np.sin(2.0 * np.pi * tone_hz * t) * np.exp(-t * 24.0) * 0.55
+        + np.sin(2.0 * np.pi * (tone_hz * 1.776) * t) * np.exp(-t * 32.0) * 0.25
     )
+    if stereo_width > 0.0:
+        n_l = np.diff(rng.standard_normal(len(t) + 1)) * 0.5
+        n_r = np.diff(rng.standard_normal(len(t) + 1)) * 0.5
+        env = np.exp(-t * noise_decay) * noise_mix
+        l_ch = np.tanh(tone + (n_l * (1.0 - 0.5 * stereo_width) + n_r * 0.5 * stereo_width) * env)
+        r_ch = np.tanh(tone + (n_r * (1.0 - 0.5 * stereo_width) + n_l * 0.5 * stereo_width) * env)
+        return np.stack([l_ch, r_ch])
     noise = np.diff(rng.standard_normal(len(t) + 1)) * 0.5
-    return np.tanh(tone + noise * np.exp(-t * 12.5) * 0.7)
+    return np.tanh(tone + noise * np.exp(-t * noise_decay) * noise_mix)
 
 
-def synth_hat(sr: int, rng: np.random.Generator, open_: bool = False) -> np.ndarray:
+def synth_hat(
+    sr: int,
+    rng: np.random.Generator,
+    open_: bool = False,
+    *,
+    decay_open: float = 8.5,
+    decay_closed: float = 75.0,
+) -> np.ndarray:
     """Synthesize a metallic closed or open hi-hat."""
-    dur = 0.42 if open_ else 0.07
+    dur = max(0.25, min(0.7, 3.6 / max(1.0, decay_open))) if open_ else 0.07
     t = np.arange(int(dur * sr)) / sr
     metal = sum(
         np.sign(np.sin(2.0 * np.pi * f * 2.7 * t + rng.uniform(0.0, 6.28)))
@@ -137,7 +169,26 @@ def synth_hat(sr: int, rng: np.random.Generator, open_: bool = False) -> np.ndar
     noise = rng.standard_normal(len(t))
     sig = 0.55 * noise + 0.45 * metal
     sig = np.diff(np.diff(sig, prepend=0.0), prepend=0.0) * 0.4
-    return sig * np.exp(-t * (8.5 if open_ else 75.0))
+    return sig * np.exp(-t * (decay_open if open_ else decay_closed))
+
+
+def synth_crash(
+    sr: int,
+    rng: np.random.Generator,
+    *,
+    decay: float = 2.8,
+    dur: float = 1.6,
+) -> np.ndarray:
+    """Synthesize a metallic crash cymbal (no sub-bass boom)."""
+    t = np.arange(int(dur * sr)) / sr
+    metal = sum(
+        np.sign(np.sin(2.0 * np.pi * f * 3.1 * t + rng.uniform(0.0, 6.28)))
+        for f in _HAT_METAL_FREQS
+    ) / len(_HAT_METAL_FREQS)
+    noise = rng.standard_normal(len(t))
+    sig = 0.65 * noise + 0.35 * metal
+    sig = _one_pole_hp(sig, sr, 2600.0)
+    return sig * np.exp(-t * decay) * 0.55
 
 
 def synth_supersaw(
@@ -267,6 +318,8 @@ def synth_analog_lead(
     filter_mode: str = "lp",
     width: float = 1.0,
     tail_s: float | None = None,
+    filter_keytrack: float = 0.0,
+    filter_poles: int = 1,
 ) -> np.ndarray:
     """Synthesize a unison-detuned analog brass lead, natively stereo `(2, n)`.
 
@@ -356,8 +409,11 @@ def synth_analog_lead(
             release_s=filter_release_s,
             gate_samples=n_note,
         )
-        cutoff = np.clip(float(cutoff_hz) + float(filter_env_hz) * env, 20.0, 0.45 * float(sr))
-        out = svf_filter(out, sr, cutoff, q=q, mode=filter_mode)
+        base_cutoff = float(cutoff_hz)
+        if float(filter_keytrack) != 0.0:
+            base_cutoff *= (max(1.0, float(freq)) / 261.6256) ** float(filter_keytrack)
+        cutoff = np.clip(base_cutoff + float(filter_env_hz) * env, 20.0, 0.45 * float(sr))
+        out = svf_filter(out, sr, cutoff, q=q, mode=filter_mode, poles=int(filter_poles))
     return out
 
 
@@ -482,6 +538,40 @@ def synth_karplus_strong(
     return out * env
 
 
+def synth_mallet(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator,
+    *,
+    strike_bright: float = 1.0,
+    overtone_mix: float = 0.25,
+    decay: float = 5.5,
+    release_s: float = 0.14,
+) -> np.ndarray:
+    """Synthesize a bright wooden mallet (marimba/xylophone) with bar mode and woody strike."""
+    total_dur = max(0.05, float(dur) + float(release_s))
+    n = max(2, int(round(total_dur * sr)))
+    t = np.arange(n, dtype=np.float64) / sr
+    gate_n = max(2, int(round(float(dur) * sr)))
+    env = adsr_envelope(n, sr, attack_s=0.002, decay_s=max(0.05, 1.8 / max(0.5, decay)), sustain=0.05, release_s=release_s, gate_samples=gate_n)
+
+    fundamental = np.sin(2.0 * np.pi * freq * t) * np.exp(-t * decay)
+    bar_mode = np.sin(2.0 * np.pi * (freq * 3.98) * t) * np.exp(-t * (decay * 4.5)) * overtone_mix
+    octave_mode = np.sin(2.0 * np.pi * (freq * 2.0) * t) * np.exp(-t * (decay * 2.5)) * (overtone_mix * 0.45)
+
+    # Short woody strike transient (~6 ms)
+    strike_n = min(n, max(8, int(round(0.015 * sr))))
+    nz = rng.standard_normal(strike_n)
+    strike = _one_pole_hp(nz, sr, float(np.clip(1800.0 * strike_bright, 600.0, 8000.0)))
+    strike = _one_pole_lp(strike, sr, float(np.clip(5500.0 * strike_bright, 1500.0, 12000.0)))
+    strike *= np.exp(-np.arange(strike_n) / (0.0035 * sr)) * 0.35
+
+    sig = (fundamental + bar_mode + octave_mode) * env
+    sig[:strike_n] += strike
+    return sig
+
+
 def synth_drawbar_organ(
     freq: float,
     dur: float,
@@ -489,8 +579,10 @@ def synth_drawbar_organ(
     drawbars: tuple[float, ...] = (0.8, 0.4, 0.9, 0.6, 0.0, 0.4, 0.0, 0.0, 0.2),
     chorus_rate: float = 5.5,
     chorus_depth: float = 0.0025,
+    key_click: float = 0.0,
+    rotary_depth: float = 0.0,
 ) -> np.ndarray:
-    """Synthesize a stereo 9-drawbar Hammond-style organ with subtle Leslie chorus."""
+    """Synthesize a stereo 9-drawbar Hammond-style organ with optional key-click and rotary."""
     n = max(2, int(dur * sr))
     t = np.arange(n) / sr
     ratios = (0.5, 1.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
@@ -507,8 +599,18 @@ def synth_drawbar_organ(
             sig_l += weight * np.sin(ratio * ph_l)
             sig_r += weight * np.sin(ratio * ph_r)
 
+    if rotary_depth > 0.0:
+        sig_l = sig_l * (1.0 + rotary_depth * np.sin(2.0 * np.pi * chorus_rate * t))
+        sig_r = sig_r * (1.0 + rotary_depth * np.sin(2.0 * np.pi * chorus_rate * t + np.pi))
+
     env = np.clip(t / 0.006, 0.0, 1.0) * np.clip((dur - t) / 0.03, 0.0, 1.0)
-    return np.stack([sig_l, sig_r]) * (env / weight_sum)
+    out = np.stack([sig_l, sig_r]) * (env / weight_sum)
+    if key_click > 0.0:
+        click_n = min(n, max(8, int(round(0.012 * sr))))
+        tc = np.arange(click_n, dtype=np.float64) / sr
+        click = np.sin(2.0 * np.pi * min(0.4 * sr, freq * 6.0) * tc) * np.exp(-tc / 0.0025) * float(key_click)
+        out[:, :click_n] += click[None, :]
+    return out
 
 
 def synth_sub_bass(
@@ -517,12 +619,15 @@ def synth_sub_bass(
     sr: int,
     warmth: float = 0.35,
     release_s: float = 0.06,
+    sub_octave: float = 0.0,
 ) -> np.ndarray:
-    """Synthesize a deep mono sub-bass with tanh-warmed upper harmonics."""
+    """Synthesize a deep mono sub-bass with optional sub-octave and tanh-warmed harmonics."""
     n = max(2, int(dur * sr))
     t = np.arange(n) / sr
     ph = 2.0 * np.pi * freq * t
     sub = np.sin(ph)
+    if sub_octave > 0.0:
+        sub = (1.0 - sub_octave) * sub + sub_octave * np.sin(0.5 * ph)
     over = np.tanh(2.2 * (np.sin(2.0 * ph) * 0.65 + np.sin(3.0 * ph) * 0.35))
     sig = (1.0 - warmth) * sub + warmth * over * np.exp(-t * 6.0)
     env = np.clip(t / 0.004, 0.0, 1.0) * np.clip((dur - t) / max(0.005, release_s), 0.0, 1.0)
@@ -621,11 +726,11 @@ def svf_filter(
     q: float = 0.707,
     mode: str = "lp",
     drive: float = 0.0,
+    poles: int = 1,
 ) -> np.ndarray:
     """Apply a zero-delay-feedback state-variable filter (ZDF/TPT SVF).
 
-    Supports 1D (samples,) or 2D (channels, samples) signals and scalar or
-    per-sample 1D `cutoff_hz` arrays.
+    ``poles=1`` gives 12 dB/oct; ``poles=2`` cascades two stages for 24 dB/oct.
     """
     if mode not in {"lp", "bp", "hp"}:
         raise ValueError(f"Unsupported SVF mode {mode!r}; expected 'lp', 'bp', or 'hp'")
@@ -659,13 +764,25 @@ def svf_filter(
     a3 = g * a2
 
     if arr.ndim == 1:
-        return _svf_channel(arr, a1, a2, a3, k, mode, drive_clamped, time_varying)
-    return np.stack(
-        [
-            _svf_channel(arr[ch], a1, a2, a3, k, mode, drive_clamped, time_varying)
-            for ch in range(arr.shape[0])
-        ]
-    )
+        out = _svf_channel(arr, a1, a2, a3, k, mode, drive_clamped, time_varying)
+    else:
+        out = np.stack(
+            [
+                _svf_channel(arr[ch], a1, a2, a3, k, mode, drive_clamped, time_varying)
+                for ch in range(arr.shape[0])
+            ]
+        )
+    if int(poles) >= 2:
+        if out.ndim == 1:
+            out = _svf_channel(out, a1, a2, a3, k, mode, drive_clamped, time_varying)
+        else:
+            out = np.stack(
+                [
+                    _svf_channel(out[ch], a1, a2, a3, k, mode, drive_clamped, time_varying)
+                    for ch in range(out.shape[0])
+                ]
+            )
+    return out
 
 
 def parametric_eq(

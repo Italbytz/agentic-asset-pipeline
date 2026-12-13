@@ -89,6 +89,7 @@ def _build_drums(
     start_bar: int = 0,
     end_bar: int | None = None,
     humanize_cfg: dict[str, Any] | None = None,
+    drums_cfg: dict[str, Any] | None = None,
 ) -> tuple[list[float], list[float]]:
     """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times).
 
@@ -96,11 +97,26 @@ def _build_drums(
     individual voices (typically produced by a permutation generator). Rhythm events are
     additive: they layer on top of whatever groove the section declares.
     """
-    kick = dsp.synth_kick(sr, rng)
-    snare = dsp.synth_snare(sr, rng)
+    dcfg = drums_cfg or {}
+    kick = dsp.synth_kick(
+        sr,
+        rng,
+        base_hz=float(dcfg.get("kick_base_hz", 44.0)),
+        body_decay=float(dcfg.get("kick_body_decay", 5.4)),
+        click_level=float(dcfg.get("kick_click_level", 0.35)),
+        drive=float(dcfg.get("kick_drive", 1.8)),
+    )
+    snare = dsp.synth_snare(
+        sr,
+        rng,
+        tone_hz=float(dcfg.get("snare_tone_hz", 188.0)),
+        noise_decay=float(dcfg.get("snare_noise_decay", 12.5)),
+        noise_mix=float(dcfg.get("snare_noise_mix", 0.7)),
+        stereo_width=float(dcfg.get("snare_stereo_width", 0.0)),
+    )
     rim = dsp.synth_rimshot(sr, rng)
-    hat_c = dsp.synth_hat(sr, rng, open_=False)
-    hat_o = dsp.synth_hat(sr, rng, open_=True)
+    hat_c = dsp.synth_hat(sr, rng, open_=False, decay_closed=float(dcfg.get("hat_closed_decay", 75.0)))
+    hat_o = dsp.synth_hat(sr, rng, open_=True, decay_open=float(dcfg.get("hat_open_decay", 8.5)))
     clap = dsp.synth_clap(sr, rng)
     tom_h = dsp.synth_tom(sr, rng, low=False)
     tom_l = dsp.synth_tom(sr, rng, low=True)
@@ -221,7 +237,14 @@ def _apply_instrument_dsp(
         if isinstance(cutoff, np.ndarray):
             cutoff = np.clip(cutoff, 20.0, 0.45 * float(sr))
 
-        bus = dsp.svf_filter(bus, sr, cutoff, q=q_val, mode=str(cfg.get("filter_mode", "lp")))
+        bus = dsp.svf_filter(
+            bus,
+            sr,
+            cutoff,
+            q=q_val,
+            mode=str(cfg.get("filter_mode", "lp")),
+            poles=int(cfg.get("filter_poles", 1)),
+        )
 
     # Lead-bus highpass: a note-based voice whose peak is dominated by sub-oscillator
     # energy and attack transients loses loudness under a peak-normalising master, because
@@ -247,6 +270,17 @@ def _apply_instrument_dsp(
         chorus_voices = int(cfg.get("chorus_voices", 4))
         if chorus_mix > 0.0:
             bus = dsp.stereo_chorus(bus, sr, voices=chorus_voices, mix=chorus_mix)
+
+    reverb_mix = float(cfg.get("reverb_mix", 0.0))
+    if reverb_mix > 0.0:
+        ir = dsp.make_stereo_reverb_ir(
+            sr,
+            rng,
+            length_s=float(cfg.get("reverb_length_s", 1.5)),
+            rt60=float(cfg.get("reverb_rt60", 1.3)),
+        )
+        wet = np.stack([dsp.fft_convolve(bus[ch], ir[ch]) for ch in range(bus.shape[0])])
+        bus = bus + wet * reverb_mix
 
     return bus
 
@@ -416,6 +450,7 @@ def render_track_with_stems(
             start_bar=render_start_bar,
             end_bar=render_end_bar,
             humanize_cfg=drums_hum,
+            drums_cfg=drums_cfg,
         )
         kick_times_all.extend(k_all)
         if rep == reps - 1:
@@ -478,7 +513,11 @@ def render_track_with_stems(
                         (n_c - np.arange(n_c)) / (rel * sr), 0.0, 1.0
                     )
                     norm = 1.0 / max(1, len(chord_notes))
-                    dsp.place_stereo(pad, np.stack([c_l * env, c_r * env]) * norm, c_start, sr, gain=pad_gain * sec_pad_g)
+                    spread = float(np.clip(pad_cfg.get("stereo_spread", 0.65), 0.0, 1.0))
+                    mid_c = 0.5 * (c_l + c_r)
+                    side_c = 0.5 * (c_l - c_r) * spread
+                    c_st = np.stack([(mid_c + side_c) * env, (mid_c - side_c) * env]) * norm
+                    dsp.place_stereo(pad, c_st, c_start, sr, gain=pad_gain * sec_pad_g)
                 elif cur_pad_synth == "polyblep_pulse":
                     span_s = c_dur + (1.2 if not is_loop else 0.0)
                     n_c = max(2, int(span_s * sr))
@@ -501,20 +540,30 @@ def render_track_with_stems(
                         release_s=float(pad_cfg.get("amp_release_s", rel)),
                     )
                     norm = 1.0 / max(1, len(chord_notes))
-                    dsp.place_stereo(pad, np.stack([c_l * env, c_r * env]) * norm, c_start, sr, gain=pad_gain * sec_pad_g)
+                    spread = float(np.clip(pad_cfg.get("stereo_spread", 0.65), 0.0, 1.0))
+                    mid_c = 0.5 * (c_l + c_r)
+                    side_c = 0.5 * (c_l - c_r) * spread
+                    c_st = np.stack([(mid_c + side_c) * env, (mid_c - side_c) * env]) * norm
+                    dsp.place_stereo(pad, c_st, c_start, sr, gain=pad_gain * sec_pad_g)
                 elif cur_pad_synth == "drawbar_organ":
                     for b_idx in range(bars_per_chord):
                         cur_bar = bar0 + b_idx
                         if not (render_start_bar <= cur_bar < render_end_bar):
                             continue
                         b_start = c_start + b_idx * bar_dur
+                        drawbars = tuple(float(x) for x in pad_cfg.get("drawbars", (0.7, 0.0, 0.8, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0)))
+                        key_click = float(pad_cfg.get("key_click", 0.0))
+                        rotary_depth = float(pad_cfg.get("rotary_depth", 0.0))
+                        chorus_rate = float(pad_cfg.get("chorus_rate", 2.2))
                         for m in chord_notes:
                             org = dsp.synth_drawbar_organ(
                                 dsp.midi_hz(m),
                                 3.9 * beat_sec,
                                 sr,
-                                drawbars=(0.7, 0.0, 0.8, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0),
-                                chorus_rate=2.2,
+                                drawbars=drawbars,
+                                chorus_rate=chorus_rate,
+                                key_click=key_click,
+                                rotary_depth=rotary_depth,
                             )
                             dsp.place_stereo(pad, org, b_start, sr, gain=pad_gain * sec_pad_g * 0.42)
                         if pad_skank:
@@ -538,7 +587,14 @@ def render_track_with_stems(
                         if dry_preview:
                             sig = _dry_preview_voice(dsp.midi_hz(bass_root), 3.95 * beat_sec, sr, kind="sine")
                         else:
-                            sig = dsp.synth_sub_bass(dsp.midi_hz(bass_root), 3.95 * beat_sec, sr, warmth=0.05, release_s=0.3)
+                            sig = dsp.synth_sub_bass(
+                                dsp.midi_hz(bass_root),
+                                3.95 * beat_sec,
+                                sr,
+                                warmth=0.05,
+                                release_s=0.3,
+                                sub_octave=float(bass_cfg.get("sub_octave", 0.0)),
+                            )
                         dsp.place_stereo(bass, sig, b_start, sr, gain=bass_gain * cur_bass_g * 1.35)
                     else:
                         for b_ev_idx, (off_b, semi, dur_b, rel_g) in enumerate(_pattern_for_bar(bass_steps, cur_bar)):
@@ -550,6 +606,31 @@ def render_track_with_stems(
                                 sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.993, brightness=0.38)
                             elif cur_bass == "pluck":
                                 sig = dsp.synth_pluck(f, dur_s, sr, duty=0.38, decay=8.5)
+                            elif cur_bass == "analog_lead":
+                                sig = dsp.synth_analog_lead(
+                                    f,
+                                    dur_s,
+                                    sr,
+                                    rng,
+                                    voices=int(bass_cfg.get("voices", 3)),
+                                    detune_cents=float(bass_cfg.get("detune_cents", 22.0)),
+                                    duty=float(bass_cfg.get("duty", 0.5)),
+                                    pulse_mix=float(bass_cfg.get("pulse_mix", 0.25)),
+                                    sub_level=float(bass_cfg.get("sub_level", 0.5)),
+                                    sub_octave=int(bass_cfg.get("sub_octave", 1)),
+                                    amp_attack_s=float(bass_cfg.get("amp_attack_s", 0.006)),
+                                    amp_decay_s=float(bass_cfg.get("amp_decay_s", 0.22)),
+                                    amp_sustain=float(bass_cfg.get("amp_sustain", 0.45)),
+                                    amp_release_s=float(bass_cfg.get("amp_release_s", 0.06)),
+                                    cutoff_hz=float(bass_cfg.get("cutoff_hz", 260.0)),
+                                    q=float(bass_cfg.get("q", 1.0)),
+                                    filter_env_hz=float(bass_cfg.get("filter_env_hz", 1300.0)),
+                                    filter_decay_s=float(bass_cfg.get("filter_decay_s", 0.16)),
+                                    filter_sustain=float(bass_cfg.get("filter_sustain", 0.05)),
+                                    width=float(bass_cfg.get("width", 1.35)),
+                                    filter_keytrack=float(bass_cfg.get("filter_keytrack", 0.0)),
+                                    filter_poles=int(bass_cfg.get("filter_poles", 1)),
+                                )
                             elif cur_bass == "polyblep_pulse":
                                 raw = dsp.polyblep_pulse(f, dur_s, sr, duty=float(bass_cfg.get("duty", 0.35)))
                                 env = dsp.adsr_envelope(
@@ -562,7 +643,13 @@ def render_track_with_stems(
                                 )
                                 sig = raw * env
                             else:
-                                sig = dsp.synth_sub_bass(f, dur_s, sr, warmth=float(bass_cfg.get("warmth", 0.38)))
+                                sig = dsp.synth_sub_bass(
+                                    f,
+                                    dur_s,
+                                    sr,
+                                    warmth=float(bass_cfg.get("warmth", 0.38)),
+                                    sub_octave=float(bass_cfg.get("sub_octave", 0.0)),
+                                )
                             dt_h, g_h = _humanize_offsets(3, cur_bar, b_ev_idx, bass_hum)
                             dsp.place_stereo(
                                 bass,
@@ -607,6 +694,17 @@ def render_track_with_stems(
                                 damping=float(arp_cfg.get("damping", 0.994)),
                                 brightness=float(arp_cfg.get("brightness", 0.55)),
                                 strike_mix=float(arp_cfg.get("strike_mix", 0.25)),
+                            )
+                        elif cur_arp_synth == "mallet":
+                            sig = dsp.synth_mallet(
+                                f,
+                                dur_s,
+                                sr,
+                                rng,
+                                strike_bright=float(arp_cfg.get("strike_bright", 1.0)),
+                                overtone_mix=float(arp_cfg.get("overtone_mix", 0.25)),
+                                decay=float(arp_cfg.get("decay", 5.5)),
+                                release_s=float(arp_cfg.get("amp_release_s", 0.14)),
                             )
                         else:
                             sig = dsp.synth_pluck(f, dur_s, sr, decay=float(arp_cfg.get("decay", 14.0)))
@@ -684,6 +782,19 @@ def render_track_with_stems(
                         filter_mode=str(lead_cfg.get("filter_mode", "lp")),
                         width=float(lead_cfg.get("width", 1.0)),
                         tail_s=lead_cfg.get("release_tail_s", None),
+                        filter_keytrack=float(lead_cfg.get("filter_keytrack", 0.0)),
+                        filter_poles=int(lead_cfg.get("filter_poles", 1)),
+                    )
+                elif cur_lead_synth == "mallet":
+                    sig = dsp.synth_mallet(
+                        f,
+                        dur_s,
+                        sr,
+                        rng,
+                        strike_bright=float(lead_cfg.get("strike_bright", 1.0)),
+                        overtone_mix=float(lead_cfg.get("overtone_mix", 0.25)),
+                        decay=float(lead_cfg.get("decay", 5.5)),
+                        release_s=float(lead_cfg.get("amp_release_s", 0.14)),
                     )
                 elif cur_lead_synth == "fm_voice":
                     sig = dsp.synth_fm_voice(

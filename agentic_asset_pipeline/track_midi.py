@@ -83,9 +83,9 @@ def export_track_midi(
     # GM programs per synth family; kept < 96 where possible so Logic Pro maps every track
     # to a Software Instrument, and switched with program changes at section boundaries
     # whenever a section overrides the instrument-level synth.
-    bass_programs = {"sub_pad": 38, "sub_bass": 39, "karplus_strong": 33, "pluck": 42, "polyblep_pulse": 39}
+    bass_programs = {"sub_pad": 38, "sub_bass": 39, "karplus_strong": 33, "pluck": 42, "polyblep_pulse": 39, "analog_lead": 39}
     pad_programs = {"supersaw": 89, "drawbar_organ": 16, "polyblep_pulse": 90}
-    arp_programs = {"pluck": 81, "karplus_strong": 12}
+    arp_programs = {"pluck": 81, "karplus_strong": 12, "mallet": 12}
     lead_programs = {
         "analog_lead": 62,  # Bright Brass: Logic maps this to Synthesizer -> Brass
         "fm_lead": 80,
@@ -93,6 +93,7 @@ def export_track_midi(
         "karplus_strong": 12,
         "pluck": 84,
         "polyblep_pulse": 80,
+        "mallet": 12,
     }
     lead_synth = inst.get("lead", {}).get("synth", "fm_lead")
     bass_prog = bass_programs.get(bass_synth, 39)

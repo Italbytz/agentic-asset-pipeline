@@ -1,0 +1,18 @@
+{
+  "id": "steel_reggae_kit",
+  "role": "drums",
+  "description": "Crisp reggae drum kit with metallic snare ring and bright hi-hats.",
+  "params": {
+    "style": "one_drop",
+    "kick_base_hz": 46.0,
+    "kick_body_decay": 12.5,
+    "kick_click_level": 0.38,
+    "kick_drive": 1.75,
+    "snare_tone_hz": 235.0,
+    "snare_noise_decay": 16.5,
+    "snare_noise_mix": 0.72,
+    "snare_stereo_width": 0.36,
+    "hat_open_decay": 24.0,
+    "hat_closed_decay": 36.0
+  }
+}

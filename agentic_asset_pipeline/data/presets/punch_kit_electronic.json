@@ -1,0 +1,18 @@
+{
+  "id": "punch_kit_electronic",
+  "role": "drums",
+  "description": "Tight punchy electronic drum kit with crisp high-frequency snare and open hi-hat tail.",
+  "params": {
+    "style": "four_on_the_floor",
+    "kick_base_hz": 48.0,
+    "kick_body_decay": 16.0,
+    "kick_click_level": 0.38,
+    "kick_drive": 2.0,
+    "snare_tone_hz": 195.0,
+    "snare_noise_decay": 11.5,
+    "snare_noise_mix": 0.92,
+    "snare_stereo_width": 0.0,
+    "hat_open_decay": 7.5,
+    "hat_closed_decay": 55.0
+  }
+}

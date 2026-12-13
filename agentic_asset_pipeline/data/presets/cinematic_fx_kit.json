@@ -1,0 +1,18 @@
+{
+  "id": "cinematic_fx_kit",
+  "role": "drums",
+  "description": "Deep cinematic drum kit with warm low-mid snare and resonant kick.",
+  "params": {
+    "style": "four_on_the_floor",
+    "kick_base_hz": 42.0,
+    "kick_body_decay": 6.0,
+    "kick_click_level": 0.22,
+    "kick_drive": 1.8,
+    "snare_tone_hz": 165.0,
+    "snare_noise_decay": 10.0,
+    "snare_noise_mix": 0.25,
+    "snare_stereo_width": 0.0,
+    "hat_open_decay": 9.5,
+    "hat_closed_decay": 48.0
+  }
+}

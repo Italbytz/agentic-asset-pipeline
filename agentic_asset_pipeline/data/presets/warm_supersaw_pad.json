@@ -1,13 +1,16 @@
 {
   "id": "warm_supersaw_pad",
   "role": "pad",
-  "description": "Wide detuned supersaw ensemble pad with gentle stereo chorus.",
+  "description": "Wide detuned supersaw ensemble pad with gentle stereo chorus and warm filter bloom.",
   "params": {
     "synth": "supersaw",
     "gain": 0.36,
-    "cutoff_hz": 2400.0,
-    "q": 0.9,
-    "chorus_mix": 0.35,
-    "chorus_voices": 4
+    "cutoff_hz": 3200.0,
+    "filter_env_hz": 550.0,
+    "q": 0.85,
+    "chorus_mix": 0.5,
+    "chorus_voices": 4,
+    "stereo_spread": 0.75,
+    "filter_poles": 1
   }
 }

@@ -1,0 +1,25 @@
+{
+  "id": "rotary_drawbar_organ",
+  "role": "pad",
+  "description": "Warm lower-drawbar jazz organ with subtle rotary chorus and minimal velocity sensitivity.",
+  "params": {
+    "synth": "drawbar_organ",
+    "gain": 0.36,
+    "cutoff_hz": 750.0,
+    "q": 0.7,
+    "chorus_mix": 0.06,
+    "chorus_voices": 2,
+    "filter_poles": 2,
+    "drawbars": [
+      0.2,
+      0.3,
+      0.4,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

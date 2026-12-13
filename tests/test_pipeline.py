@@ -1999,6 +1999,53 @@ class TestGodotAssetPipeline(unittest.TestCase):
                 {**spec_with_preset, "instruments": {"lead": {"preset": "nonexistent_preset"}}}
             )
 
+    def test_mallet_24db_svf_and_multiframe_autofit(self) -> None:
+        sr = 16000
+        rng = np.random.default_rng(3)
+        mal = dsp_mastering.synth_mallet(dsp_mastering.midi_hz(60), 0.5, sr, rng, strike_bright=1.3)
+        self.assertGreater(float(np.max(np.abs(mal))), 0.2)
+
+        org = dsp_mastering.synth_drawbar_organ(261.63, 0.4, sr, key_click=0.1, rotary_depth=0.2)
+        self.assertEqual(org.shape[0], 2)
+
+        crash = dsp_mastering.synth_crash(sr, rng)
+        self.assertGreater(float(np.max(np.abs(crash))), 0.05)
+
+        noise = rng.standard_normal(sr)
+        lp12 = dsp_mastering.svf_filter(noise, sr, 500.0, poles=1)
+        lp24 = dsp_mastering.svf_filter(noise, sr, 500.0, poles=2)
+        # 24 dB/oct attenuates high frequencies more strongly than 12 dB/oct
+        hf_12 = float(np.sum(np.abs(np.fft.rfft(lp12))[2000:] ** 2))
+        hf_24 = float(np.sum(np.abs(np.fft.rfft(lp24))[2000:] ** 2))
+        self.assertLess(hf_24, hf_12)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_p = Path(tmp) / "ref_mallet.wav"
+            total_s, _ = instrument_probe.FAMILY_SEGMENTS["melodic"]
+            buf = np.zeros((2, int(total_s * sr)), dtype=np.float64)
+            for note, t0 in ((36, 0.0), (60, 6.0), (72, 9.0)):
+                dsp_mastering.place_stereo(
+                    buf,
+                    dsp_mastering.synth_mallet(dsp_mastering.midi_hz(note), 2.0, sr, rng, decay=4.5, overtone_mix=0.05),
+                    t0,
+                    sr,
+                    gain=0.6,
+                )
+            dsp_mastering.export_audio(buf, sr, str(wav_p))
+            fit_res = instrument_probe.fit_preset_to_wav(wav_p, "mallet", family="melodic", max_rounds=2)
+            self.assertEqual(fit_res["synth"], "mallet")
+            self.assertIn("holdout_loss", fit_res)
+            self.assertLess(fit_res["loss"], 0.25)
+
+        kt_low = dsp_mastering.synth_analog_lead(
+            dsp_mastering.midi_hz(36), 0.3, sr, rng, cutoff_hz=600.0, filter_env_hz=0.0, filter_keytrack=1.0, filter_poles=2
+        )
+        kt_high = dsp_mastering.synth_analog_lead(
+            dsp_mastering.midi_hz(72), 0.3, sr, rng, cutoff_hz=600.0, filter_env_hz=0.0, filter_keytrack=1.0, filter_poles=2
+        )
+        self.assertGreater(float(np.max(np.abs(kt_low))), 0.05)
+        self.assertGreater(float(np.max(np.abs(kt_high))), 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

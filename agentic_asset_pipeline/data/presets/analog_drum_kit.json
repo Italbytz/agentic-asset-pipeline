@@ -1,0 +1,18 @@
+{
+  "id": "analog_drum_kit",
+  "role": "drums",
+  "description": "Long-decay analog kick with wide stereo snare and tight hi-hats.",
+  "params": {
+    "style": "four_on_the_floor",
+    "kick_base_hz": 42.0,
+    "kick_body_decay": 4.2,
+    "kick_click_level": 0.28,
+    "kick_drive": 1.7,
+    "snare_tone_hz": 182.0,
+    "snare_noise_decay": 16.5,
+    "snare_noise_mix": 0.68,
+    "snare_stereo_width": 0.9,
+    "hat_open_decay": 40.0,
+    "hat_closed_decay": 90.0
+  }
+}

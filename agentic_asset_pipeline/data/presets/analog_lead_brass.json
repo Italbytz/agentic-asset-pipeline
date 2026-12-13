@@ -13,10 +13,16 @@
     "amp_decay_s": 0.12,
     "amp_sustain": 0.78,
     "amp_release_s": 0.12,
-    "cutoff_hz": 4600.0,
+    "cutoff_hz": 2400.0,
     "q": 1.2,
-    "filter_env_hz": 5200.0,
+    "filter_env_hz": 400.0,
     "bus_filter": false,
-    "width": 1.0
+    "width": 0.5,
+    "reverb_mix": 0.18,
+    "reverb_rt60": 1.2,
+    "reverb_length_s": 1.4,
+    "filter_decay_s": 0.16,
+    "filter_keytrack": 0.0,
+    "filter_poles": 2
   }
 }

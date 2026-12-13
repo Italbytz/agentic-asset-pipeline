@@ -1,10 +1,15 @@
 {
   "id": "deep_sub_bass",
   "role": "bass",
-  "description": "Clean phase-consistent sub bass with subtle harmonic warmth.",
+  "description": "Mono phase-consistent deep sub bass with warm second harmonic and clean low-mid rolloff.",
   "params": {
     "synth": "sub_bass",
     "gain": 0.65,
-    "warmth": 0.32
+    "warmth": 0.24,
+    "cutoff_hz": 1200.0,
+    "q": 0.7,
+    "bus_filter": true,
+    "filter_poles": 1,
+    "sub_octave": 0.7
   }
 }

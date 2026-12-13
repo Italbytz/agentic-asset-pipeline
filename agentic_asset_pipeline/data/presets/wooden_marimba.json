@@ -1,0 +1,27 @@
+{
+  "id": "wooden_marimba",
+  "role": "lead",
+  "description": "Crisp, bright wooden mallet with clear fundamental, fast woody strike, and tight room.",
+  "params": {
+    "synth": "mallet",
+    "ratio": 4.0,
+    "mod_index": 0.04,
+    "mod_env_amount": 0.85,
+    "mod_decay_s": 0.015,
+    "feedback": 0.0,
+    "amp_attack_s": 0.002,
+    "amp_decay_s": 0.42,
+    "amp_sustain": 0.02,
+    "amp_release_s": 0.14,
+    "presence_hz": 1100.0,
+    "presence_gain": 1.85,
+    "presence_q": 1.3,
+    "bus_filter": false,
+    "reverb_mix": 0.08,
+    "reverb_rt60": 0.65,
+    "reverb_length_s": 0.8,
+    "decay": 3.0,
+    "overtone_mix": 0.08,
+    "strike_bright": 1.2
+  }
+}
