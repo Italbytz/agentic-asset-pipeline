@@ -4,15 +4,22 @@
   "description": "Tight sub-focused drum kit with dry snare and sustained open hi-hat.",
   "params": {
     "style": "four_on_the_floor",
-    "kick_base_hz": 40.0,
-    "kick_body_decay": 18.0,
-    "kick_click_level": 0.24,
-    "kick_drive": 1.6,
-    "snare_tone_hz": 190.0,
-    "snare_noise_decay": 24.0,
-    "snare_noise_mix": 0.55,
-    "snare_stereo_width": 0.48,
-    "hat_open_decay": 9.0,
-    "hat_closed_decay": 32.0
+    "kick_base_hz": 32.0,
+    "kick_body_decay": 8.75,
+    "kick_click_level": 0.02,
+    "kick_drive": 2.85,
+    "snare_tone_hz": 215.0,
+    "snare_noise_decay": 10.84,
+    "snare_noise_mix": 1.4,
+    "snare_stereo_width": 0.0,
+    "hat_open_decay": 3.0,
+    "hat_closed_decay": 45.0,
+    "kick_sweep_hz": 103.625,
+    "kick_click_lp_hz": 4200.0,
+    "snare_noise_hp_hz": 461.471,
+    "snare_noise_lp_hz": 4499.2471,
+    "hat_hp_hz": 8695.6522,
+    "hat_lp_hz": 12485.5491,
+    "hat_metal_mix": 0.1
   }
 }

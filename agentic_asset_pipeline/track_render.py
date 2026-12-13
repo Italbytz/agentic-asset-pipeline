@@ -105,6 +105,9 @@ def _build_drums(
         body_decay=float(dcfg.get("kick_body_decay", 5.4)),
         click_level=float(dcfg.get("kick_click_level", 0.35)),
         drive=float(dcfg.get("kick_drive", 1.8)),
+        sweep_hz=float(dcfg.get("kick_sweep_hz", 115.0)),
+        sweep_decay=float(dcfg.get("kick_sweep_decay", 26.0)),
+        click_lp_hz=float(dcfg.get("kick_click_lp_hz", 4800.0)),
     )
     snare = dsp.synth_snare(
         sr,
@@ -113,10 +116,29 @@ def _build_drums(
         noise_decay=float(dcfg.get("snare_noise_decay", 12.5)),
         noise_mix=float(dcfg.get("snare_noise_mix", 0.7)),
         stereo_width=float(dcfg.get("snare_stereo_width", 0.0)),
+        noise_hp_hz=float(dcfg.get("snare_noise_hp_hz", 900.0)),
+        noise_lp_hz=float(dcfg.get("snare_noise_lp_hz", 8500.0)),
+        tone_decay=float(dcfg.get("snare_tone_decay", 24.0)),
     )
     rim = dsp.synth_rimshot(sr, rng)
-    hat_c = dsp.synth_hat(sr, rng, open_=False, decay_closed=float(dcfg.get("hat_closed_decay", 75.0)))
-    hat_o = dsp.synth_hat(sr, rng, open_=True, decay_open=float(dcfg.get("hat_open_decay", 8.5)))
+    hat_c = dsp.synth_hat(
+        sr,
+        rng,
+        open_=False,
+        decay_closed=float(dcfg.get("hat_closed_decay", 75.0)),
+        hp_hz=float(dcfg.get("hat_hp_hz", 5500.0)),
+        lp_hz=float(dcfg.get("hat_lp_hz", 12500.0)),
+        metal_mix=float(dcfg.get("hat_metal_mix", 0.45)),
+    )
+    hat_o = dsp.synth_hat(
+        sr,
+        rng,
+        open_=True,
+        decay_open=float(dcfg.get("hat_open_decay", 8.5)),
+        hp_hz=float(dcfg.get("hat_hp_hz", 5500.0)),
+        lp_hz=float(dcfg.get("hat_lp_hz", 12500.0)),
+        metal_mix=float(dcfg.get("hat_metal_mix", 0.45)),
+    )
     clap = dsp.synth_clap(sr, rng)
     tom_h = dsp.synth_tom(sr, rng, low=False)
     tom_l = dsp.synth_tom(sr, rng, low=True)

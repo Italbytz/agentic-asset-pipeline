@@ -4,16 +4,18 @@
   "description": "Punchy stereo saw+pulse pluck with fast filter decay and wide chorus spread.",
   "params": {
     "synth": "pluck",
-    "decay": 6.5,
-    "cutoff_hz": 3400.0,
+    "decay": 10.25,
+    "cutoff_hz": 11000.0,
     "filter_env_hz": 2600.0,
     "filter_attack_s": 0.005,
     "filter_decay_s": 0.18,
     "filter_sustain": 0.1,
-    "chorus_mix": 0.5,
+    "chorus_mix": 0.0,
     "chorus_voices": 4,
-    "reverb_mix": 0.22,
+    "reverb_mix": 0.2412,
     "reverb_rt60": 1.4,
-    "reverb_length_s": 1.5
+    "reverb_length_s": 1.5,
+    "duty": 0.4908,
+    "filter_poles": 1
   }
 }

@@ -113,14 +113,18 @@ def synth_kick(
     body_decay: float = 5.4,
     click_level: float = 0.35,
     drive: float = 1.8,
+    sweep_hz: float = 115.0,
+    sweep_decay: float = 26.0,
+    click_lp_hz: float = 4800.0,
 ) -> np.ndarray:
-    """Synthesize a punchy electronic kick with pitch sweep and click transient."""
+    """Synthesize a punchy electronic kick with pitch sweep and filtered click transient."""
     dur = max(0.35, min(1.2, 3.0 / max(1.0, body_decay)))
     t = np.arange(int(dur * sr)) / sr
-    freq = base_hz + 115.0 * np.exp(-t * 26.0) + 270.0 * np.exp(-t * 180.0)
+    freq = base_hz + sweep_hz * np.exp(-t * sweep_decay) + 270.0 * np.exp(-t * 180.0)
     phase = 2.0 * np.pi * np.cumsum(freq) / sr
     body = np.sin(phase) * np.exp(-t * body_decay)
-    click = rng.standard_normal(len(t)) * np.exp(-t * 420.0) * click_level
+    raw_click = rng.standard_normal(len(t)) * np.exp(-t * 420.0)
+    click = _one_pole_lp(raw_click, sr, click_lp_hz) * click_level
     return np.tanh(drive * (body + click)) * 0.95
 
 
@@ -132,23 +136,33 @@ def synth_snare(
     noise_decay: float = 12.5,
     noise_mix: float = 0.7,
     stereo_width: float = 0.0,
+    noise_hp_hz: float = 900.0,
+    noise_lp_hz: float = 8500.0,
+    tone_decay: float = 24.0,
 ) -> np.ndarray:
-    """Synthesize a snappy electronic snare with dual body tones and noise."""
+    """Synthesize a snappy electronic snare with dual body tones and band-limited noise."""
     dur = max(0.25, min(0.8, 4.5 / max(1.0, noise_decay)))
     t = np.arange(int(dur * sr)) / sr
     tone = (
-        np.sin(2.0 * np.pi * tone_hz * t) * np.exp(-t * 24.0) * 0.55
-        + np.sin(2.0 * np.pi * (tone_hz * 1.776) * t) * np.exp(-t * 32.0) * 0.25
+        np.sin(2.0 * np.pi * tone_hz * t) * np.exp(-t * tone_decay) * 0.55
+        + np.sin(2.0 * np.pi * (tone_hz * 1.776) * t) * np.exp(-t * (tone_decay * 1.33)) * 0.25
     )
+
+    def _shape_noise(n_raw: np.ndarray) -> np.ndarray:
+        x = _one_pole_hp(n_raw, sr, noise_hp_hz)
+        x = _one_pole_lp(_one_pole_lp(x, sr, noise_lp_hz), sr, noise_lp_hz)
+        peak = float(np.max(np.abs(x))) + 1e-12
+        return (x / peak) * 0.85
+
+    env = np.exp(-t * noise_decay) * noise_mix
     if stereo_width > 0.0:
-        n_l = np.diff(rng.standard_normal(len(t) + 1)) * 0.5
-        n_r = np.diff(rng.standard_normal(len(t) + 1)) * 0.5
-        env = np.exp(-t * noise_decay) * noise_mix
+        n_l = _shape_noise(rng.standard_normal(len(t)))
+        n_r = _shape_noise(rng.standard_normal(len(t)))
         l_ch = np.tanh(tone + (n_l * (1.0 - 0.5 * stereo_width) + n_r * 0.5 * stereo_width) * env)
         r_ch = np.tanh(tone + (n_r * (1.0 - 0.5 * stereo_width) + n_l * 0.5 * stereo_width) * env)
         return np.stack([l_ch, r_ch])
-    noise = np.diff(rng.standard_normal(len(t) + 1)) * 0.5
-    return np.tanh(tone + noise * np.exp(-t * noise_decay) * noise_mix)
+    noise = _shape_noise(rng.standard_normal(len(t)))
+    return np.tanh(tone + noise * env)
 
 
 def synth_hat(
@@ -158,8 +172,11 @@ def synth_hat(
     *,
     decay_open: float = 8.5,
     decay_closed: float = 75.0,
+    hp_hz: float = 5500.0,
+    lp_hz: float = 12500.0,
+    metal_mix: float = 0.45,
 ) -> np.ndarray:
-    """Synthesize a metallic closed or open hi-hat."""
+    """Synthesize a metallic closed or open hi-hat with band-limited shimmer."""
     dur = max(0.25, min(0.7, 3.6 / max(1.0, decay_open))) if open_ else 0.07
     t = np.arange(int(dur * sr)) / sr
     metal = sum(
@@ -167,8 +184,11 @@ def synth_hat(
         for f in _HAT_METAL_FREQS
     ) / len(_HAT_METAL_FREQS)
     noise = rng.standard_normal(len(t))
-    sig = 0.55 * noise + 0.45 * metal
-    sig = np.diff(np.diff(sig, prepend=0.0), prepend=0.0) * 0.4
+    sig = (1.0 - metal_mix) * noise + metal_mix * metal
+    sig = _one_pole_hp(_one_pole_hp(sig, sr, hp_hz), sr, hp_hz)
+    sig = _one_pole_lp(_one_pole_lp(sig, sr, lp_hz), sr, lp_hz)
+    peak = float(np.max(np.abs(sig))) + 1e-12
+    sig = (sig / peak) * 0.8
     return sig * np.exp(-t * (decay_open if open_ else decay_closed))
 
 
@@ -178,6 +198,9 @@ def synth_crash(
     *,
     decay: float = 2.8,
     dur: float = 1.6,
+    hp_hz: float = 2600.0,
+    lp_hz: float = 11500.0,
+    metal_mix: float = 0.35,
 ) -> np.ndarray:
     """Synthesize a metallic crash cymbal (no sub-bass boom)."""
     t = np.arange(int(dur * sr)) / sr
@@ -186,9 +209,11 @@ def synth_crash(
         for f in _HAT_METAL_FREQS
     ) / len(_HAT_METAL_FREQS)
     noise = rng.standard_normal(len(t))
-    sig = 0.65 * noise + 0.35 * metal
-    sig = _one_pole_hp(sig, sr, 2600.0)
-    return sig * np.exp(-t * decay) * 0.55
+    sig = (1.0 - metal_mix) * noise + metal_mix * metal
+    sig = _one_pole_hp(sig, sr, hp_hz)
+    sig = _one_pole_lp(_one_pole_lp(sig, sr, lp_hz), sr, lp_hz)
+    peak = float(np.max(np.abs(sig))) + 1e-12
+    return (sig / peak) * np.exp(-t * decay) * 0.55
 
 
 def synth_supersaw(

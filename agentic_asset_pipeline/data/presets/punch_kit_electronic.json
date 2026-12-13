@@ -4,15 +4,22 @@
   "description": "Tight punchy electronic drum kit with crisp high-frequency snare and open hi-hat tail.",
   "params": {
     "style": "four_on_the_floor",
-    "kick_base_hz": 48.0,
-    "kick_body_decay": 16.0,
-    "kick_click_level": 0.38,
-    "kick_drive": 2.0,
-    "snare_tone_hz": 195.0,
-    "snare_noise_decay": 11.5,
-    "snare_noise_mix": 0.92,
-    "snare_stereo_width": 0.0,
-    "hat_open_decay": 7.5,
-    "hat_closed_decay": 55.0
+    "kick_base_hz": 35.465,
+    "kick_body_decay": 10.0,
+    "kick_click_level": 0.3634,
+    "kick_drive": 1.7204,
+    "snare_tone_hz": 168.75,
+    "snare_noise_decay": 5.0,
+    "snare_noise_mix": 1.4,
+    "snare_stereo_width": 1.0,
+    "hat_open_decay": 15.0,
+    "hat_closed_decay": 99.875,
+    "kick_sweep_hz": 115.0,
+    "kick_click_lp_hz": 2851.44,
+    "snare_noise_hp_hz": 4500.0,
+    "snare_noise_lp_hz": 8607.0341,
+    "hat_hp_hz": 2500.0,
+    "hat_lp_hz": 8326.1557,
+    "hat_metal_mix": 0.1
   }
 }

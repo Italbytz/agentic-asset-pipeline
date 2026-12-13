@@ -432,15 +432,32 @@ FULL_BANDS: tuple[tuple[str, float, float], ...] = (
 )
 
 
+def _downsample_aa(stereo: np.ndarray, step: int) -> np.ndarray:
+    """Anti-aliased integer decimation using zero-phase FFT lowpass."""
+    if step <= 1 or stereo.shape[1] < 16:
+        return stereo
+    n = stereo.shape[1]
+    out = np.empty((stereo.shape[0], (n + step - 1) // step), dtype=np.float64)
+    cutoff_bin = max(1, int(np.floor((n / 2.0) / step * 0.92)))
+    for ch in range(stereo.shape[0]):
+        spec = np.fft.rfft(stereo[ch])
+        spec[cutoff_bin:] = 0.0
+        filtered = np.fft.irfft(spec, n=n)
+        out[ch] = filtered[::step]
+    return out
+
+
 def multi_frame_spectrum(
     stereo: np.ndarray,
     sr: int,
     windows: list[tuple[float, float]],
 ) -> dict[str, Any]:
-    """Compute normalized 10-band (30 Hz - 18 kHz) spectral profile across multiple time windows."""
+    """Compute normalized 10-band (30 Hz - 18 kHz) linear and log-dB spectral profiles across time windows."""
     frames: list[list[float]] = []
+    log_db_frames: list[list[float]] = []
     rms_list: list[float] = []
     corrs: list[float] = []
+    db_floor = -60.0
     for t0, t1 in windows:
         seg = _segment_slice(stereo, sr, t0, t1)
         mono = 0.5 * (seg[0] + seg[1])
@@ -451,26 +468,69 @@ def multi_frame_spectrum(
             raw = [float(np.sum(spec[(freqs >= lo) & (freqs < hi)])) for _, lo, hi in FULL_BANDS]
             tot = sum(raw) + 1e-12
             frames.append([v / tot for v in raw])
+            peak_b = max(raw) + 1e-18
+            log_db_frames.append([
+                float(max(db_floor, 10.0 * np.log10((v + 1e-18) / peak_b)))
+                for v in raw
+            ])
         else:
             frames.append([0.0] * len(FULL_BANDS))
+            log_db_frames.append([db_floor] * len(FULL_BANDS))
         l_ac = seg[0] - np.mean(seg[0])
         r_ac = seg[1] - np.mean(seg[1])
         denom = float(np.sqrt(np.sum(l_ac * l_ac) * np.sum(r_ac * r_ac)))
         corrs.append(float(np.sum(l_ac * r_ac) / denom) if denom > 1e-12 else 1.0)
     peak_rms = max(rms_list) if rms_list else 1.0
     rel_rms = [r / max(peak_rms, 1e-12) for r in rms_list]
-    return {"frames": frames, "rel_rms": rel_rms, "mean_corr": float(np.mean(corrs)) if corrs else 1.0}
+    return {
+        "frames": frames,
+        "log_db_frames": log_db_frames,
+        "rel_rms": rel_rms,
+        "mean_corr": float(np.mean(corrs)) if corrs else 1.0,
+    }
 
 
 def multi_frame_distance(ref_mf: dict[str, Any], cand_mf: dict[str, Any]) -> float:
-    """Combined multi-frame spectral L1 + temporal envelope + stereo correlation loss."""
+    """Combined perceptual log-dB spectral + linear L1 + temporal envelope + stereo correlation loss."""
+    n_frames = max(1, len(ref_mf["frames"]))
+    # Weight active frames higher than silent release tails for spectral matching
+    weights = [max(0.15, float(r)) for r in ref_mf["rel_rms"]]
+    w_sum = sum(weights) or 1.0
+
     spec_l1 = sum(
-        sum(abs(a - b) for a, b in zip(rf, cf))
-        for rf, cf in zip(ref_mf["frames"], cand_mf["frames"])
-    ) / max(1, len(ref_mf["frames"]))
-    env_l1 = sum(abs(a - b) for a, b in zip(ref_mf["rel_rms"], cand_mf["rel_rms"])) / max(1, len(ref_mf["rel_rms"]))
+        w * sum(abs(a - b) for a, b in zip(rf, cf))
+        for w, rf, cf in zip(weights, ref_mf["frames"], cand_mf["frames"])
+    ) / w_sum
+
+    if "log_db_frames" in ref_mf and "log_db_frames" in cand_mf:
+        # Mean absolute dB error across 10 bands, scaled so 20 dB avg error = 1.0
+        n_bands = max(1, len(FULL_BANDS))
+        log_db_mae = sum(
+            w * (sum(abs(a - b) for a, b in zip(rf, cf)) / n_bands)
+            for w, rf, cf in zip(weights, ref_mf["log_db_frames"], cand_mf["log_db_frames"])
+        ) / w_sum
+        spec_term = 0.75 * (log_db_mae / 20.0) + 0.25 * spec_l1
+    else:
+        spec_term = spec_l1
+
+    env_l1 = sum(abs(a - b) for a, b in zip(ref_mf["rel_rms"], cand_mf["rel_rms"])) / n_frames
     corr_err = abs(ref_mf["mean_corr"] - cand_mf["mean_corr"])
-    return float(spec_l1 + 0.35 * env_l1 + 0.15 * corr_err)
+    return float(spec_term + 0.40 * env_l1 + 0.20 * corr_err)
+
+
+_REVERB_IR_CACHE: dict[tuple[int, float], np.ndarray] = {}
+
+
+def _get_cached_reverb_ir(sr: int, rt60: float) -> np.ndarray:
+    key = (sr, round(float(rt60), 2))
+    ir = _REVERB_IR_CACHE.get(key)
+    if ir is None:
+        from . import dsp_mastering as dsp
+
+        length_s = float(np.clip(rt60 * 1.1, 0.4, 2.2))
+        ir = dsp.make_stereo_reverb_ir(sr, np.random.default_rng(42), length_s=length_s, rt60=key[1])
+        _REVERB_IR_CACHE[key] = ir
+    return ir
 
 
 def _render_fit_candidate(
@@ -482,7 +542,8 @@ def _render_fit_candidate(
 ) -> np.ndarray:
     from . import dsp_mastering as dsp
 
-    n_total = max(2, int(round((dur_s + 0.6) * sr)))
+    rel_pad = max(0.6, float(params.get("amp_release_s", 0.15)) + 0.45)
+    n_total = max(2, int(round((dur_s + rel_pad) * sr)))
     buf = np.zeros((2, n_total), dtype=np.float64)
     rng = np.random.default_rng(7)
     for note in notes:
@@ -517,7 +578,9 @@ def _render_fit_candidate(
                 rotary_depth=params.get("rotary_depth", 0.05),
             )
         elif synth == "supersaw":
-            n_s = max(2, int(round((dur_s + 0.2) * sr)))
+            rel_s = float(params.get("amp_release_s", 0.25))
+            n_s = max(2, int(round((dur_s + rel_s) * sr)))
+            gate_n = max(2, int(round(dur_s * sr)))
             c_l = dsp.synth_supersaw(f, n_s, sr, rng)
             c_r = dsp.synth_supersaw(f, n_s, sr, rng)
             env = dsp.adsr_envelope(
@@ -525,20 +588,32 @@ def _render_fit_candidate(
                 attack_s=params.get("amp_attack_s", 0.05),
                 decay_s=params.get("amp_decay_s", 0.15),
                 sustain=params.get("amp_sustain", 0.7),
-                release_s=0.15,
+                release_s=rel_s,
+                gate_samples=gate_n,
             )
             spread = float(np.clip(params.get("stereo_spread", 0.65), 0.0, 1.0))
             mid_c = 0.5 * (c_l + c_r)
             side_c = 0.5 * (c_l - c_r) * spread
             sig = np.stack([(mid_c + side_c) * env, (mid_c - side_c) * env])
+        elif synth == "pluck":
+            sig = dsp.synth_pluck(
+                f,
+                dur_s,
+                sr,
+                duty=params.get("duty", 0.35),
+                decay=params.get("decay", 8.0),
+            )
         elif synth == "polyblep_pulse":
-            raw = dsp.polyblep_pulse(f, dur_s, sr, duty=params.get("duty", 0.45))
+            rel_s = float(params.get("amp_release_s", 0.25))
+            raw = dsp.polyblep_pulse(f, dur_s + rel_s, sr, duty=params.get("duty", 0.45))
+            gate_n = max(2, int(round(dur_s * sr)))
             env = dsp.adsr_envelope(
                 len(raw), sr,
                 attack_s=params.get("amp_attack_s", 0.03),
                 decay_s=params.get("amp_decay_s", 0.15),
                 sustain=params.get("amp_sustain", 0.65),
-                release_s=0.15,
+                release_s=rel_s,
+                gate_samples=gate_n,
             )
             sig = raw * env
         else:
@@ -551,6 +626,7 @@ def _render_fit_candidate(
                 amp_attack_s=params.get("amp_attack_s", 0.012),
                 amp_decay_s=params.get("amp_decay_s", 0.15),
                 amp_sustain=params.get("amp_sustain", 0.7),
+                amp_release_s=params.get("amp_release_s", 0.15),
                 cutoff_hz=params.get("cutoff_hz", 2000.0),
                 q=params.get("q", 1.0),
                 filter_env_hz=params.get("filter_env_hz", 2000.0),
@@ -565,9 +641,283 @@ def _render_fit_candidate(
     if synth not in ("analog_lead",) and "cutoff_hz" in params:
         poles = int(round(params.get("filter_poles", 1)))
         buf = dsp.svf_filter(buf, sr, params["cutoff_hz"], q=params.get("q", 0.8), poles=poles)
-    if params.get("chorus_mix", 0.0) > 0.0:
+    if params.get("chorus_mix", 0.0) > 0.01:
         buf = dsp.stereo_chorus(buf, sr, voices=4, mix=float(params["chorus_mix"]))
+    rev_mix = float(params.get("reverb_mix", 0.0))
+    if rev_mix > 0.01:
+        ir = _get_cached_reverb_ir(sr, float(params.get("reverb_rt60", 1.2)))
+        wet_l = dsp.fft_convolve(buf[0], ir[0])[: buf.shape[1]]
+        wet_r = dsp.fft_convolve(buf[1], ir[1])[: buf.shape[1]]
+        buf = (1.0 - rev_mix) * buf + rev_mix * np.stack([wet_l, wet_r])
     return buf
+
+
+def _pattern_search(
+    eval_fn: Any,
+    spec: dict[str, tuple[float, float, float, float, bool, bool]],
+    *,
+    max_rounds: int = 3,
+) -> tuple[dict[str, float], float]:
+    """Coarse-to-fine bounded coordinate pattern search (pure NumPy, deterministic).
+
+    Each entry in `spec` is `(init, lo, hi, init_step, is_int, is_log)`.
+    """
+    best = {k: float(v[0]) for k, v in spec.items()}
+    best_loss = float(eval_fn(best))
+
+    # Step 1: broad initial probe per parameter (3 anchor points) to escape bad local minima
+    for key, (init, lo, hi, _step, is_int, is_log) in spec.items():
+        if is_int:
+            anchors = [float(x) for x in range(int(lo), int(hi) + 1)]
+        elif is_log:
+            anchors = list(np.geomspace(max(1e-6, lo), hi, 5))
+        else:
+            anchors = list(np.linspace(lo, hi, 5))
+        for val in anchors:
+            val = float(round(val)) if is_int else float(np.clip(val, lo, hi))
+            if abs(best[key] - val) < 1e-9:
+                continue
+            trial = {**best, key: val}
+            loss = float(eval_fn(trial))
+            if loss < best_loss - 1e-4:
+                best, best_loss = trial, loss
+
+    # Step 2: multi-scale pattern refinement (halving step size each round)
+    scale = 1.0
+    for _ in range(max(1, max_rounds)):
+        improved = False
+        for key, (_init, lo, hi, init_step, is_int, is_log) in spec.items():
+            cur = best[key]
+            if is_int:
+                cands = [cur - 1.0, cur + 1.0]
+            elif is_log:
+                factor = 1.0 + init_step * scale
+                cands = [cur / factor, cur * factor]
+            else:
+                delta = init_step * scale
+                cands = [cur - delta, cur + delta]
+            for raw_val in cands:
+                val = float(round(np.clip(raw_val, lo, hi))) if is_int else float(np.clip(raw_val, lo, hi))
+                if abs(best[key] - val) < 1e-9:
+                    continue
+                trial = {**best, key: val}
+                loss = float(eval_fn(trial))
+                if loss < best_loss - 1e-4:
+                    best, best_loss, improved = trial, loss, True
+        if not improved:
+            scale *= 0.5
+            if scale < 0.125:
+                break
+        else:
+            scale *= 0.65
+    return best, best_loss
+
+
+def fit_drums_to_wav(
+    wav_path: str | Path,
+    *,
+    max_rounds: int = 3,
+) -> dict[str, Any]:
+    """Closed-loop per-voice log-dB parameter fit for a bounced drums probe WAV."""
+    from . import dsp_mastering as dsp
+
+    sr_ref, ref_st = read_wav_stereo(wav_path)
+    # Keep full sample rate up to 44.1/48 kHz so hi-hats and cymbals (8-16 kHz) are preserved accurately
+    step = 2 if sr_ref > 48000 else 1
+    actual_sr = sr_ref // step
+    st = _downsample_aa(ref_st, step)
+
+    def _hit_mf(t0: float, dur: float, wins: list[tuple[float, float]]) -> dict[str, Any]:
+        sl = _segment_slice(st, actual_sr, t0, t0 + dur)
+        return multi_frame_spectrum(sl, actual_sr, wins)
+
+    def _to_stereo(sig: np.ndarray, dur: float) -> np.ndarray:
+        n = max(2, int(round(dur * actual_sr)))
+        buf = np.zeros((2, n), dtype=np.float64)
+        dsp.place_stereo(buf, sig, 0.0, actual_sr, gain=0.85)
+        return buf
+
+    # 1. Kick (vel 127 @ 3.0s)
+    k_wins = [(0.0, 0.03), (0.03, 0.14), (0.14, 0.45)]
+    k_ref = _hit_mf(3.0, 0.5, k_wins)
+    k_spec = {
+        "kick_base_hz": (46.0, 32.0, 72.0, 6.0, False, False),
+        "kick_body_decay": (10.0, 3.0, 26.0, 3.5, False, False),
+        "kick_click_level": (0.3, 0.02, 0.9, 0.15, False, False),
+        "kick_drive": (1.8, 1.0, 3.2, 0.35, False, False),
+        "kick_sweep_hz": (115.0, 40.0, 260.0, 35.0, False, False),
+        "kick_click_lp_hz": (4200.0, 1200.0, 10000.0, 0.4, False, True),
+    }
+    k_best, k_loss = _pattern_search(
+        lambda p: multi_frame_distance(
+            k_ref,
+            multi_frame_spectrum(
+                _to_stereo(
+                    dsp.synth_kick(
+                        actual_sr, np.random.default_rng(7),
+                        base_hz=p["kick_base_hz"],
+                        body_decay=p["kick_body_decay"],
+                        click_level=p["kick_click_level"],
+                        drive=p["kick_drive"],
+                        sweep_hz=p["kick_sweep_hz"],
+                        click_lp_hz=p["kick_click_lp_hz"],
+                    ),
+                    0.5,
+                ),
+                actual_sr,
+                k_wins,
+            ),
+        ),
+        k_spec,
+        max_rounds=max_rounds,
+    )
+
+    # 2. Snare (vel 127 @ 7.5s)
+    s_wins = [(0.0, 0.03), (0.03, 0.14), (0.14, 0.40)]
+    s_ref = _hit_mf(7.5, 0.45, s_wins)
+    s_spec = {
+        "snare_tone_hz": (190.0, 110.0, 320.0, 25.0, False, False),
+        "snare_noise_decay": (14.0, 5.0, 32.0, 4.0, False, False),
+        "snare_noise_mix": (0.75, 0.15, 1.4, 0.2, False, False),
+        "snare_stereo_width": (0.2, 0.0, 1.0, 0.2, False, False),
+        "snare_noise_hp_hz": (1200.0, 300.0, 4500.0, 0.45, False, True),
+        "snare_noise_lp_hz": (7500.0, 2000.0, 14000.0, 0.35, False, True),
+    }
+    s_best, s_loss = _pattern_search(
+        lambda p: multi_frame_distance(
+            s_ref,
+            multi_frame_spectrum(
+                _to_stereo(
+                    dsp.synth_snare(
+                        actual_sr, np.random.default_rng(7),
+                        tone_hz=p["snare_tone_hz"],
+                        noise_decay=p["snare_noise_decay"],
+                        noise_mix=p["snare_noise_mix"],
+                        stereo_width=p["snare_stereo_width"],
+                        noise_hp_hz=p["snare_noise_hp_hz"],
+                        noise_lp_hz=p["snare_noise_lp_hz"],
+                    ),
+                    0.45,
+                ),
+                actual_sr,
+                s_wins,
+            ),
+        ),
+        s_spec,
+        max_rounds=max_rounds,
+    )
+
+    # 3. Hats (closed @ 13.5s, open @ 18.0s)
+    hc_wins = [(0.0, 0.03), (0.03, 0.10)]
+    ho_wins = [(0.0, 0.05), (0.05, 0.22), (0.22, 0.55)]
+    hc_ref = _hit_mf(13.5, 0.15, hc_wins)
+    ho_ref = _hit_mf(18.0, 0.60, ho_wins)
+    h_spec = {
+        "hat_closed_decay": (60.0, 20.0, 120.0, 15.0, False, False),
+        "hat_open_decay": (10.0, 3.0, 35.0, 4.0, False, False),
+        "hat_hp_hz": (5500.0, 2500.0, 10000.0, 0.3, False, True),
+        "hat_lp_hz": (12000.0, 6500.0, 17500.0, 0.25, False, True),
+        "hat_metal_mix": (0.45, 0.1, 0.85, 0.15, False, False),
+    }
+    h_best, h_loss = _pattern_search(
+        lambda p: 0.5 * (
+            multi_frame_distance(
+                hc_ref,
+                multi_frame_spectrum(
+                    _to_stereo(
+                        dsp.synth_hat(
+                            actual_sr, np.random.default_rng(7), open_=False,
+                            decay_closed=p["hat_closed_decay"],
+                            hp_hz=p["hat_hp_hz"], lp_hz=p["hat_lp_hz"], metal_mix=p["hat_metal_mix"],
+                        ),
+                        0.15,
+                    ),
+                    actual_sr,
+                    hc_wins,
+                ),
+            )
+            + multi_frame_distance(
+                ho_ref,
+                multi_frame_spectrum(
+                    _to_stereo(
+                        dsp.synth_hat(
+                            actual_sr, np.random.default_rng(7), open_=True,
+                            decay_open=p["hat_open_decay"],
+                            hp_hz=p["hat_hp_hz"], lp_hz=p["hat_lp_hz"], metal_mix=p["hat_metal_mix"],
+                        ),
+                        0.60,
+                    ),
+                    actual_sr,
+                    ho_wins,
+                ),
+            )
+        ),
+        h_spec,
+        max_rounds=max_rounds,
+    )
+
+    # Holdout validation on medium-velocity kick + snare (vel 90 @ 1.5s & 6.0s)
+    ho_k_ref = _hit_mf(1.5, 0.5, k_wins)
+    ho_s_ref = _hit_mf(6.0, 0.45, s_wins)
+    ho_loss = 0.5 * (
+        multi_frame_distance(
+            ho_k_ref,
+            multi_frame_spectrum(
+                _to_stereo(
+                    dsp.synth_kick(
+                        actual_sr, np.random.default_rng(7),
+                        base_hz=k_best["kick_base_hz"],
+                        body_decay=k_best["kick_body_decay"],
+                        click_level=k_best["kick_click_level"],
+                        drive=k_best["kick_drive"],
+                        sweep_hz=k_best["kick_sweep_hz"],
+                        click_lp_hz=k_best["kick_click_lp_hz"],
+                    ),
+                    0.5,
+                ),
+                actual_sr,
+                k_wins,
+            ),
+        )
+        + multi_frame_distance(
+            ho_s_ref,
+            multi_frame_spectrum(
+                _to_stereo(
+                    dsp.synth_snare(
+                        actual_sr, np.random.default_rng(7),
+                        tone_hz=s_best["snare_tone_hz"],
+                        noise_decay=s_best["snare_noise_decay"],
+                        noise_mix=s_best["snare_noise_mix"],
+                        stereo_width=s_best["snare_stereo_width"],
+                        noise_hp_hz=s_best["snare_noise_hp_hz"],
+                        noise_lp_hz=s_best["snare_noise_lp_hz"],
+                    ),
+                    0.45,
+                ),
+                actual_sr,
+                s_wins,
+            ),
+        )
+    )
+
+    merged: dict[str, Any] = {"style": "four_on_the_floor"}
+    for d in (k_best, s_best, h_best):
+        for k, v in d.items():
+            merged[k] = round(float(v), 4)
+
+    mean_loss = float((k_loss + s_loss + h_loss) / 3.0)
+    return {
+        "synth": "drums",
+        "loss": round(mean_loss, 4),
+        "voice_losses": {
+            "kick": round(k_loss, 4),
+            "snare": round(s_loss, 4),
+            "hats": round(h_loss, 4),
+        },
+        "holdout_loss": round(float(ho_loss), 4),
+        "overfit_warning": bool(ho_loss > mean_loss * 1.6 + 0.15),
+        "params": merged,
+    }
 
 
 def fit_preset_to_wav(
@@ -577,84 +927,113 @@ def fit_preset_to_wav(
     family: str = "melodic",
     max_rounds: int = 3,
 ) -> dict[str, Any]:
-    """Closed-loop coordinate-descent parameter fit against a bounced probe WAV."""
+    """Closed-loop perceptual log-dB parameter fit against a bounced probe WAV."""
+    if family == "drums" or synth_family == "drums":
+        return fit_drums_to_wav(wav_path, max_rounds=max_rounds)
+
     sr_ref, ref_st = read_wav_stereo(wav_path)
     if family == "bass":
         fit_targets = [(0.0, 2.0, [24]), (2.5, 2.0, [36])]
         holdout_target = (5.0, 2.0, [48])
-        wins = [(0.0, 0.15), (0.15, 0.6), (0.6, 1.8)]
+        wins = [(0.0, 0.12), (0.12, 0.55), (0.55, 1.85), (2.05, 2.40)]
     elif family == "pad":
         fit_targets = [(0.0, 3.0, [48]), (4.5, 3.0, [48, 52, 55, 59])]
         holdout_target = (9.0, 3.0, [48, 52, 55, 59])
-        wins = [(0.0, 0.3), (0.3, 1.2), (1.2, 2.7)]
+        wins = [(0.0, 0.30), (0.30, 1.20), (1.20, 2.75), (3.08, 3.80)]
     else:
         fit_targets = [(0.0, 2.0, [36]), (6.0, 2.0, [60])]
         holdout_target = (9.0, 2.0, [72])
-        wins = [(0.0, 0.12), (0.12, 0.5), (0.5, 1.7)]
+        wins = [(0.0, 0.12), (0.12, 0.50), (0.50, 1.80), (2.08, 2.60)]
 
-    # Downsample fit evaluation to 22050 Hz for fast iteration
-    fit_sr = 22050 if sr_ref >= 22050 else sr_ref
-    step = max(1, sr_ref // fit_sr)
+    # Keep full sample rate up to 44.1/48 kHz (anti-aliased decimation only if > 48 kHz)
+    # so high-frequency presence (6-18 kHz) is never lost or aliased.
+    step = 2 if sr_ref > 48000 else 1
     actual_sr = sr_ref // step
 
     fit_refs = []
     for ref_t0, dur_s, notes in fit_targets:
-        ref_slice = _segment_slice(ref_st, sr_ref, ref_t0, ref_t0 + dur_s + 0.5)[:, ::step]
+        ref_slice = _downsample_aa(_segment_slice(ref_st, sr_ref, ref_t0, ref_t0 + dur_s + 0.8), step)
         if float(np.max(np.abs(ref_slice))) > 1e-3:
             fit_refs.append((dur_s, notes, multi_frame_spectrum(ref_slice, actual_sr, wins)))
     if not fit_refs:
         t0, dur_s, notes = fit_targets[-1]
-        ref_slice = _segment_slice(ref_st, sr_ref, t0, t0 + dur_s + 0.5)[:, ::step]
+        ref_slice = _downsample_aa(_segment_slice(ref_st, sr_ref, t0, t0 + dur_s + 0.8), step)
         fit_refs.append((dur_s, notes, multi_frame_spectrum(ref_slice, actual_sr, wins)))
 
     ho_t0, ho_dur, ho_notes = holdout_target
-    ho_slice = _segment_slice(ref_st, sr_ref, ho_t0, ho_t0 + ho_dur + 0.5)[:, ::step]
+    ho_slice = _downsample_aa(_segment_slice(ref_st, sr_ref, ho_t0, ho_t0 + ho_dur + 0.8), step)
     ho_mf = multi_frame_spectrum(ho_slice, actual_sr, wins) if float(np.max(np.abs(ho_slice))) > 1e-3 else None
 
-    spaces: dict[str, dict[str, tuple[float, list[float]]]] = {
+    # Continuous bounded search spaces: (init, lo, hi, init_step, is_int, is_log)
+    spaces: dict[str, dict[str, tuple[float, float, float, float, bool, bool]]] = {
         "sub_bass": {
-            "warmth": (0.2, [0.04, 0.12, 0.24, 0.38]),
-            "sub_octave": (0.5, [0.0, 0.4, 0.7, 0.9, 1.0]),
-            "cutoff_hz": (400.0, [160.0, 280.0, 420.0, 650.0, 1200.0]),
-            "filter_poles": (1.0, [1.0, 2.0]),
+            "warmth": (0.2, 0.0, 0.55, 0.10, False, False),
+            "sub_octave": (0.5, 0.0, 1.0, 0.20, False, False),
+            "cutoff_hz": (420.0, 120.0, 2200.0, 0.45, False, True),
+            "amp_release_s": (0.08, 0.02, 0.35, 0.06, False, False),
+            "filter_poles": (1.0, 1.0, 2.0, 1.0, True, False),
         },
         "mallet": {
-            "decay": (5.5, [3.0, 4.5, 6.0, 8.5]),
-            "overtone_mix": (0.2, [0.02, 0.08, 0.2, 0.35]),
-            "strike_bright": (1.2, [0.7, 1.1, 1.5, 2.0]),
+            "decay": (5.0, 2.0, 10.0, 1.2, False, False),
+            "overtone_mix": (0.12, 0.01, 0.45, 0.08, False, False),
+            "strike_bright": (1.0, 0.4, 2.2, 0.3, False, False),
         },
         "drawbar_organ": {
-            "db16": (0.8, [0.2, 0.6, 1.0]),
-            "db8": (0.8, [0.4, 0.8, 1.0]),
-            "db4": (0.3, [0.0, 0.2, 0.5, 0.8]),
-            "cutoff_hz": (550.0, [300.0, 450.0, 750.0, 1400.0]),
-            "filter_poles": (1.0, [1.0, 2.0]),
+            "db16": (0.8, 0.0, 1.0, 0.25, False, False),
+            "db8": (0.8, 0.1, 1.0, 0.25, False, False),
+            "db4": (0.3, 0.0, 1.0, 0.25, False, False),
+            "cutoff_hz": (900.0, 300.0, 4500.0, 0.45, False, True),
+            "chorus_mix": (0.15, 0.0, 0.5, 0.12, False, False),
+            "filter_poles": (1.0, 1.0, 2.0, 1.0, True, False),
         },
         "supersaw": {
-            "cutoff_hz": (1800.0, [800.0, 1300.0, 2000.0, 3200.0]),
-            "stereo_spread": (0.65, [0.3, 0.55, 0.75, 0.95]),
-            "chorus_mix": (0.35, [0.0, 0.25, 0.5]),
-            "filter_poles": (1.0, [1.0, 2.0]),
+            "cutoff_hz": (2400.0, 600.0, 10000.0, 0.45, False, True),
+            "stereo_spread": (0.7, 0.2, 1.0, 0.2, False, False),
+            "chorus_mix": (0.35, 0.0, 0.65, 0.15, False, False),
+            "amp_attack_s": (0.08, 0.01, 0.45, 0.08, False, False),
+            "amp_release_s": (0.35, 0.08, 1.2, 0.2, False, False),
+            "reverb_mix": (0.15, 0.0, 0.55, 0.12, False, False),
+            "filter_poles": (1.0, 1.0, 2.0, 1.0, True, False),
+        },
+        "pluck": {
+            "duty": (0.35, 0.15, 0.5, 0.08, False, False),
+            "decay": (7.5, 2.5, 18.0, 2.5, False, False),
+            "cutoff_hz": (3200.0, 600.0, 11000.0, 0.45, False, True),
+            "chorus_mix": (0.40, 0.0, 0.65, 0.15, False, False),
+            "reverb_mix": (0.15, 0.0, 0.45, 0.12, False, False),
+            "filter_poles": (1.0, 1.0, 2.0, 1.0, True, False),
         },
         "polyblep_pulse": {
-            "duty": (0.45, [0.25, 0.4, 0.5]),
-            "cutoff_hz": (1200.0, [450.0, 750.0, 1200.0, 2000.0]),
-            "chorus_mix": (0.35, [0.0, 0.3, 0.5]),
-            "filter_poles": (1.0, [1.0, 2.0]),
+            "duty": (0.45, 0.18, 0.5, 0.08, False, False),
+            "cutoff_hz": (1400.0, 350.0, 6500.0, 0.45, False, True),
+            "chorus_mix": (0.30, 0.0, 0.65, 0.15, False, False),
+            "amp_attack_s": (0.05, 0.008, 0.35, 0.06, False, False),
+            "amp_release_s": (0.25, 0.05, 1.0, 0.18, False, False),
+            "reverb_mix": (0.12, 0.0, 0.5, 0.12, False, False),
+            "filter_poles": (1.0, 1.0, 2.0, 1.0, True, False),
         },
         "analog_lead": {
-            "cutoff_hz": (1200.0, [220.0, 450.0, 900.0, 2400.0, 5500.0]),
-            "filter_env_hz": (1800.0, [400.0, 1200.0, 2600.0, 4800.0]),
-            "filter_decay_s": (0.16, [0.08, 0.16, 0.3]),
-            "sub_level": (0.0, [0.0, 0.35, 0.6]),
-            "detune_cents": (20.0, [10.0, 20.0, 30.0]),
-            "width": (1.0, [0.5, 1.0, 1.4]),
-            "filter_keytrack": (0.0, [0.0, 0.5, 0.85]),
-            "filter_poles": (1.0, [1.0, 2.0]),
+            "cutoff_hz": (1800.0, 160.0, 12000.0, 0.5, False, True),
+            "filter_env_hz": (2200.0, 0.0, 9000.0, 1000.0, False, False),
+            "filter_decay_s": (0.18, 0.04, 0.60, 0.10, False, False),
+            "filter_sustain": (0.25, 0.0, 1.0, 0.20, False, False),
+            "sub_level": (0.0, 0.0, 0.75, 0.20, False, False),
+            "detune_cents": (18.0, 4.0, 38.0, 6.0, False, False),
+            "pulse_mix": (0.3, 0.0, 0.8, 0.2, False, False),
+            "width": (0.85, 0.0, 1.0, 0.25, False, False),
+            "amp_attack_s": (0.015, 0.003, 0.12, 0.02, False, False),
+            "amp_sustain": (0.7, 0.2, 1.0, 0.18, False, False),
+            "amp_release_s": (0.18, 0.03, 0.90, 0.15, False, False),
+            "chorus_mix": (0.15, 0.0, 0.60, 0.15, False, False),
+            "reverb_mix": (0.10, 0.0, 0.50, 0.12, False, False),
+            "filter_keytrack": (0.35, 0.0, 1.0, 0.25, False, False),
+            "filter_poles": (1.0, 1.0, 2.0, 1.0, True, False),
         },
     }
-    space = spaces.get(synth_family, spaces["analog_lead"])
-    best = {k: v[0] for k, v in space.items()}
+    space = dict(spaces.get(synth_family, spaces["analog_lead"]))
+    if family == "bass":
+        # Keep bass tight and mono-compatible: never fit reverb onto bass presets
+        space.pop("reverb_mix", None)
 
     def _eval(cand: dict[str, float]) -> float:
         losses = []
@@ -663,19 +1042,7 @@ def fit_preset_to_wav(
             losses.append(multi_frame_distance(ref_mf, multi_frame_spectrum(audio, actual_sr, wins)))
         return float(sum(losses) / len(losses))
 
-    best_loss = _eval(best)
-    for _ in range(max_rounds):
-        improved = False
-        for key, (_init, choices) in space.items():
-            for val in choices:
-                if abs(best[key] - val) < 1e-9:
-                    continue
-                trial = {**best, key: val}
-                loss = _eval(trial)
-                if loss < best_loss - 1e-4:
-                    best, best_loss, improved = trial, loss, True
-        if not improved:
-            break
+    best, best_loss = _pattern_search(_eval, space, max_rounds=max_rounds)
 
     holdout_loss = (
         multi_frame_distance(
@@ -687,7 +1054,7 @@ def fit_preset_to_wav(
     )
     clean: dict[str, Any] = {"synth": synth_family}
     for k, v in best.items():
-        clean[k] = int(round(v)) if k == "filter_poles" else round(float(v), 4)
+        clean[k] = int(round(v)) if k in ("filter_poles", "voices") else round(float(v), 4)
     return {
         "synth": synth_family,
         "loss": round(best_loss, 4),
@@ -748,12 +1115,13 @@ def main(argv: list[str] | None = None) -> int:
         out_preset=None if args.auto_fit else args.out_preset,
     )
     if args.auto_fit:
-        fit_res = fit_preset_to_wav(args.wav, args.fit or "analog_lead", family=args.family)
+        target_synth = args.fit or ("drums" if args.family == "drums" else "analog_lead")
+        fit_res = fit_preset_to_wav(args.wav, target_synth, family=args.family)
         report["auto_fit"] = fit_res
         if args.out_preset:
             from .presets import save_preset
 
-            role = "bass" if args.family == "bass" else ("pad" if args.family == "pad" else "lead")
+            role = "drums" if args.family == "drums" else ("bass" if args.family == "bass" else ("pad" if args.family == "pad" else "lead"))
             saved_path = save_preset(
                 args.out_preset,
                 {

@@ -5,12 +5,15 @@
   "params": {
     "synth": "supersaw",
     "gain": 0.36,
-    "cutoff_hz": 3200.0,
+    "cutoff_hz": 10000.0,
     "filter_env_hz": 550.0,
     "q": 0.85,
-    "chorus_mix": 0.5,
+    "chorus_mix": 0.4875,
     "chorus_voices": 4,
-    "stereo_spread": 0.75,
-    "filter_poles": 1
+    "stereo_spread": 0.87,
+    "filter_poles": 1,
+    "amp_attack_s": 0.01,
+    "amp_release_s": 1.2,
+    "reverb_mix": 0.395
   }
 }

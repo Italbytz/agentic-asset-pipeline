@@ -4,17 +4,18 @@
   "description": "Warm, dark analog pulse pad with soft attack and stereo chorus.",
   "params": {
     "synth": "polyblep_pulse",
-    "duty": 0.4,
+    "duty": 0.3738,
     "gain": 0.36,
-    "amp_attack_s": 0.035,
+    "amp_attack_s": 0.029,
     "amp_decay_s": 0.14,
     "amp_sustain": 0.55,
-    "amp_release_s": 0.25,
-    "cutoff_hz": 1200.0,
+    "amp_release_s": 0.5825,
+    "cutoff_hz": 726.5732,
     "filter_env_hz": 240.0,
     "filter_attack_s": 0.15,
-    "chorus_mix": 0.0,
+    "chorus_mix": 0.24,
     "chorus_voices": 4,
-    "filter_poles": 2
+    "filter_poles": 1,
+    "reverb_mix": 0.3007
   }
 }

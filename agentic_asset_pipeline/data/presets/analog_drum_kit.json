@@ -4,15 +4,22 @@
   "description": "Long-decay analog kick with wide stereo snare and tight hi-hats.",
   "params": {
     "style": "four_on_the_floor",
-    "kick_base_hz": 42.0,
-    "kick_body_decay": 4.2,
-    "kick_click_level": 0.28,
-    "kick_drive": 1.7,
-    "snare_tone_hz": 182.0,
-    "snare_noise_decay": 16.5,
-    "snare_noise_mix": 0.68,
-    "snare_stereo_width": 0.9,
-    "hat_open_decay": 40.0,
-    "hat_closed_decay": 90.0
+    "kick_base_hz": 32.0,
+    "kick_body_decay": 4.1375,
+    "kick_click_level": 0.3638,
+    "kick_drive": 1.1138,
+    "snare_tone_hz": 110.0,
+    "snare_noise_decay": 5.0,
+    "snare_noise_mix": 1.4,
+    "snare_stereo_width": 0.07,
+    "hat_open_decay": 35.0,
+    "hat_closed_decay": 120.0,
+    "kick_sweep_hz": 103.625,
+    "kick_click_lp_hz": 2554.6472,
+    "snare_noise_hp_hz": 856.0755,
+    "snare_noise_lp_hz": 5291.5026,
+    "hat_hp_hz": 5044.323,
+    "hat_lp_hz": 6660.9246,
+    "hat_metal_mix": 0.1
   }
 }
