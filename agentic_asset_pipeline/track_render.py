@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from . import dsp_mastering as dsp
+from . import sfz_sampler
 from .dependencies import find_executable, require_executable
 from .presets import resolve_instrument_presets
 from .sequences import chord_segments, expand_spec
@@ -567,6 +568,19 @@ def render_track_with_stems(
                     side_c = 0.5 * (c_l - c_r) * spread
                     c_st = np.stack([(mid_c + side_c) * env, (mid_c - side_c) * env]) * norm
                     dsp.place_stereo(pad, c_st, c_start, sr, gain=pad_gain * sec_pad_g)
+                elif cur_pad_synth == "sfz":
+                    sfz_spec = pad_cfg.get("sfz") or pad_cfg.get("sfz_path")
+                    if sfz_spec:
+                        for b_idx in range(bars_per_chord):
+                            cur_bar = bar0 + b_idx
+                            if not (render_start_bar <= cur_bar < render_end_bar):
+                                continue
+                            b_start = c_start + b_idx * bar_dur
+                            for n_i, m in enumerate(chord_notes):
+                                sig = sfz_sampler.render_sfz_note(
+                                    sfz_spec, int(m), 3.9 * beat_sec, sr, velocity=90, rr_index=cur_bar + n_i
+                                )
+                                dsp.place_stereo(pad, sig, b_start, sr, gain=pad_gain * sec_pad_g * 0.45)
                 elif cur_pad_synth == "drawbar_organ":
                     for b_idx in range(bars_per_chord):
                         cur_bar = bar0 + b_idx
@@ -647,6 +661,13 @@ def render_track_with_stems(
                             dur_s = float(dur_b) * beat_sec
                             if dry_preview:
                                 sig = _dry_preview_voice(f, dur_s, sr, kind="sine" if cur_bass == "sub_bass" else "saw")
+                            elif cur_bass == "sfz":
+                                sfz_spec = bass_cfg.get("sfz") or bass_cfg.get("sfz_path")
+                                sig = sfz_sampler.render_sfz_note(
+                                    sfz_spec, bass_root + int(semi), dur_s, sr,
+                                    velocity=int(np.clip(round(105 * float(rel_g)), 20, 127)),
+                                    rr_index=cur_bar * 8 + b_ev_idx,
+                                )
                             elif cur_bass == "karplus_strong":
                                 sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.993, brightness=0.38)
                             elif cur_bass == "pluck":
@@ -740,6 +761,13 @@ def render_track_with_stems(
                                 brightness=float(arp_cfg.get("brightness", 0.55)),
                                 strike_mix=float(arp_cfg.get("strike_mix", 0.25)),
                             )
+                        elif cur_arp_synth == "sfz":
+                            sfz_spec = arp_cfg.get("sfz") or arp_cfg.get("sfz_path")
+                            sig = sfz_sampler.render_sfz_note(
+                                sfz_spec, min(chord_notes) + int(semi), dur_s, sr,
+                                velocity=int(np.clip(round(100 * float(rel_g)), 20, 127)),
+                                rr_index=cur_bar * 16 + k,
+                            )
                         elif cur_arp_synth == "mallet":
                             sig = dsp.synth_mallet(
                                 f,
@@ -778,6 +806,11 @@ def render_track_with_stems(
                 dur_s = float(dur_b) * beat_sec
                 if dry_preview:
                     sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
+                elif cur_lead_synth == "sfz":
+                    sfz_spec = lead_cfg.get("sfz") or lead_cfg.get("sfz_path")
+                    sig = sfz_sampler.render_sfz_note(
+                        sfz_spec, int(midi_note), dur_s, sr, velocity=105, rr_index=idx
+                    )
                 elif cur_lead_synth == "karplus_strong":
                     sig = dsp.synth_karplus_strong(
                         f,

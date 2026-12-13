@@ -2046,6 +2046,60 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertGreater(float(np.max(np.abs(kt_low))), 0.05)
         self.assertGreater(float(np.max(np.abs(kt_high))), 0.05)
 
+    def test_sfz_sampler_and_track_render(self) -> None:
+        from agentic_asset_pipeline import sfz_sampler
+
+        sr = 22050
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            # Create a deterministic 440 Hz A4 WAV sample and a minimal SFZ file
+            t = np.arange(int(0.6 * sr)) / sr
+            tone = np.sin(2.0 * np.pi * 440.0 * t) * np.exp(-t * 4.0) * 0.7
+            wav_p = tmp_p / "samples" / "a4.wav"
+            dsp_mastering.export_audio(np.stack([tone, tone]), sr, str(wav_p))
+            sfz_p = tmp_p / "TestMallet.sfz"
+            sfz_p.write_text(
+                "<control>\ndefault_path=samples\\\n"
+                "<global>\nampeg_attack=0.004\nampeg_release=0.2\n"
+                "<region>\nsample=a4.wav\nlokey=48\nhikey=84\npitch_keycenter=69\nlovel=0\nhivel=127\n",
+                encoding="utf-8",
+            )
+
+            inst = sfz_sampler.load_sfz(sfz_p)
+            self.assertEqual(len(inst.regions), 1)
+            self.assertEqual(sfz_sampler.parse_sfz_note("A4"), 69)
+
+            note_a4 = sfz_sampler.render_sfz_note(inst, 69, 0.35, sr, velocity=100)
+            note_a5 = sfz_sampler.render_sfz_note(inst, 81, 0.35, sr, velocity=100)
+            self.assertEqual(note_a4.shape[0], 2)
+            self.assertGreater(float(np.max(np.abs(note_a4))), 0.2)
+            # Pitch-shifted octave up should have higher spectral centroid
+            c_a4 = instrument_probe._spectral_centroid_hz(note_a4[0], sr)
+            c_a5 = instrument_probe._spectral_centroid_hz(note_a5[0], sr)
+            self.assertGreater(c_a5, c_a4 * 1.4)
+
+            # End-to-end track render with synth="sfz" on lead
+            spec = {
+                "meta": {"title": "SFZ Test", "bpm": 120, "bars": 2, "key": "C", "mode": "major"},
+                "instruments": {
+                    "drums": {"style": "none"},
+                    "bass": {"synth": "none"},
+                    "pad": {"synth": "none"},
+                    "arp": {"synth": "pluck", "gain": 0.0},
+                    "lead": {"synth": "sfz", "sfz": str(sfz_p), "gain": 0.8},
+                },
+                "patterns": {
+                    "chords": [[[60, 64, 67], 48]],
+                    "lead": [[0, 0.0, 69, 1.0], [1, 0.0, 72, 1.0]],
+                },
+            }
+            spec_p = tmp_p / "sfz.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
+            self.assertTrue(Path(res["wav"]).is_file())
+            _, rendered = instrument_probe.read_wav_stereo(res["wav"])
+            self.assertGreater(float(np.max(np.abs(rendered))), 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()
