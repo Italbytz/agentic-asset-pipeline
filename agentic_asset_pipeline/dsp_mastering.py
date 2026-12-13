@@ -1156,17 +1156,407 @@ def analyse_bands(stereo: np.ndarray, sr: int, dur: float, fps: float = 60.0) ->
     }
 
 
+def _k_weight(stereo: np.ndarray, sr: int) -> np.ndarray:
+    """Apply ITU-R BS.1770-4 K-weighting (pre-filter shelf + RLB highpass) via exact FFT."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0:
+        return arr.copy()
+    pad = min(max(2048, sr // 2), max(2048, n))
+    n_fft = 1 << int(math.ceil(math.log2(n + pad)))
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+    w = 2.0 * np.pi * freqs
+    z_inv = np.exp(-1j * w / sr)
+    z_inv2 = z_inv * z_inv
+
+    # Stage 1: BS.1770 high-shelf (f0=1681.97 Hz, +4 dB, Q=0.707175)
+    f0_s = 1681.974450955533
+    g_db = 3.999843853973347
+    q_s = 0.7071752369554196
+    vh = 10.0 ** (g_db / 20.0)
+    vb = vh ** 0.4996667741545416
+    k_s = math.tan(math.pi * f0_s / sr)
+    a0_s = 1.0 + k_s / q_s + k_s * k_s
+    b0_s = (vh + vb * k_s / q_s + k_s * k_s) / a0_s
+    b1_s = 2.0 * (k_s * k_s - vh) / a0_s
+    b2_s = (vh - vb * k_s / q_s + k_s * k_s) / a0_s
+    a1_s = 2.0 * (k_s * k_s - 1.0) / a0_s
+    a2_s = (1.0 - k_s / q_s + k_s * k_s) / a0_s
+    h1 = (b0_s + b1_s * z_inv + b2_s * z_inv2) / (1.0 + a1_s * z_inv + a2_s * z_inv2)
+
+    # Stage 2: RLB high-pass (f0=38.135 Hz, Q=0.500327)
+    f0_h = 38.13547087602444
+    q_h = 0.5003270373238773
+    k_h = math.tan(math.pi * f0_h / sr)
+    a0_h = 1.0 + k_h / q_h + k_h * k_h
+    b0_h = 1.0 / a0_h
+    b1_h = -2.0 / a0_h
+    b2_h = 1.0 / a0_h
+    a1_h = 2.0 * (k_h * k_h - 1.0) / a0_h
+    a2_h = (1.0 - k_h / q_h + k_h * k_h) / a0_h
+    h2 = (b0_h + b1_h * z_inv + b2_h * z_inv2) / (1.0 + a1_h * z_inv + a2_h * z_inv2)
+
+    h = h1 * h2
+    out = np.zeros_like(arr)
+    for ch in range(arr.shape[0]):
+        spec = np.fft.rfft(arr[ch], n=n_fft)
+        out[ch] = np.fft.irfft(spec * h, n=n_fft)[:n]
+    return out
+
+
+def measure_lufs(stereo: np.ndarray, sr: int) -> dict[str, float]:
+    """Measure ITU-R BS.1770-4 Integrated LUFS and Short-Term (3s) LUFS bounds."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] != 2:
+        raise ValueError(f"stereo must have shape (2, samples), got {arr.shape}")
+    n = arr.shape[1]
+    if n == 0 or not np.any(arr):
+        return {"integrated_lufs": -70.0, "short_term_max_lufs": -70.0, "short_term_min_lufs": -70.0}
+
+    kw = _k_weight(arr, sr)
+    pow_sum = kw[0] * kw[0] + kw[1] * kw[1]
+
+    # 400 ms blocks with 75% overlap (100 ms step)
+    win = max(1, int(round(0.4 * sr)))
+    step = max(1, int(round(0.1 * sr)))
+    if n < win:
+        mean_p = float(np.mean(pow_sum))
+        lufs = -0.691 + 10.0 * math.log10(max(mean_p, 1e-12))
+        return {
+            "integrated_lufs": round(lufs, 3),
+            "short_term_max_lufs": round(lufs, 3),
+            "short_term_min_lufs": round(lufs, 3),
+        }
+
+    csum = np.concatenate([[0.0], np.cumsum(pow_sum)])
+    starts = np.arange(0, n - win + 1, step)
+    block_powers = (csum[starts + win] - csum[starts]) / win
+    block_lufs = -0.691 + 10.0 * np.log10(np.maximum(block_powers, 1e-12))
+
+    # Absolute gate (-70 LKFS) and relative gate (-10 LU)
+    abs_mask = block_lufs > -70.0
+    if not np.any(abs_mask):
+        integrated = -70.0
+    else:
+        ungated_p = float(np.mean(block_powers[abs_mask]))
+        rel_thresh = -0.691 + 10.0 * math.log10(max(ungated_p, 1e-12)) - 10.0
+        rel_mask = abs_mask & (block_lufs >= rel_thresh)
+        if not np.any(rel_mask):
+            integrated = -70.0
+        else:
+            gated_p = float(np.mean(block_powers[rel_mask]))
+            integrated = -0.691 + 10.0 * math.log10(max(gated_p, 1e-12))
+
+    # Short-term 3.0s window
+    st_win = max(1, int(round(3.0 * sr)))
+    if n < st_win:
+        st_max = st_min = integrated
+    else:
+        st_starts = np.arange(0, n - st_win + 1, step)
+        st_powers = (csum[st_starts + st_win] - csum[st_starts]) / st_win
+        st_vals = -0.691 + 10.0 * np.log10(np.maximum(st_powers, 1e-12))
+        st_max = float(np.max(st_vals))
+        st_min = float(np.min(st_vals))
+
+    return {
+        "integrated_lufs": round(float(integrated), 3),
+        "short_term_max_lufs": round(st_max, 3),
+        "short_term_min_lufs": round(st_min, 3),
+    }
+
+
+def measure_true_peak_dbtp(stereo: np.ndarray, oversample: int = 4) -> float:
+    """Measure 4x oversampled True Peak in dBTP."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0 or not np.any(arr):
+        return -120.0
+    block = 32768
+    peak = float(np.max(np.abs(arr)))
+    if oversample > 1:
+        for start in range(0, n, block):
+            chunk = arr[:, start : start + block]
+            m = chunk.shape[1]
+            if m < 8:
+                continue
+            m_up = m * oversample
+            for ch in range(chunk.shape[0]):
+                spec = np.fft.rfft(chunk[ch])
+                up = np.fft.irfft(spec, n=m_up) * oversample
+                peak = max(peak, float(np.max(np.abs(up))))
+    return round(20.0 * math.log10(max(peak, 1e-12)), 3)
+
+
+def _follow_envelope(x_ctrl: np.ndarray, ctrl_sr: float, attack_ms: float, release_ms: float) -> np.ndarray:
+    """Smooth an absolute control-rate signal with attack/release time constants."""
+    a_coef = math.exp(-1.0 / max(1e-6, (attack_ms / 1000.0) * ctrl_sr))
+    r_coef = math.exp(-1.0 / max(1e-6, (release_ms / 1000.0) * ctrl_sr))
+    env = np.empty_like(x_ctrl)
+    cur = 0.0
+    for i, val in enumerate(x_ctrl):
+        coef = a_coef if val > cur else r_coef
+        cur = coef * cur + (1.0 - coef) * float(val)
+        env[i] = cur
+    return env
+
+
+def compress_bus(
+    stereo: np.ndarray,
+    sr: int,
+    *,
+    threshold_db: float = -16.0,
+    ratio: float = 3.0,
+    attack_ms: float = 10.0,
+    release_ms: float = 120.0,
+    makeup_db: float = 0.0,
+    knee_db: float = 3.0,
+    rms_mode: bool = True,
+) -> np.ndarray:
+    """Feed-forward stereo-linked bus compressor."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0 or not np.any(arr):
+        return arr.copy()
+
+    hop = max(1, sr // 1000)
+    pad = (-n) % hop
+    padded = np.pad(arr, ((0, 0), (0, pad))) if pad else arr
+    blocks = padded.reshape(2, -1, hop)
+    if rms_mode:
+        det_ctrl = np.sqrt(np.mean(blocks * blocks, axis=(0, 2)))
+    else:
+        det_ctrl = np.max(np.abs(blocks), axis=(0, 2))
+    ctrl_sr = sr / hop
+    env_ctrl = _follow_envelope(det_ctrl, ctrl_sr, attack_ms, release_ms)
+
+    env_db = 20.0 * np.log10(np.maximum(env_ctrl, 1e-12))
+    half_knee = max(0.0, knee_db * 0.5)
+    over = env_db - threshold_db
+    if half_knee > 0.0:
+        gain_db = np.where(
+            over <= -half_knee,
+            0.0,
+            np.where(
+                over >= half_knee,
+                over * (1.0 / ratio - 1.0),
+                ((over + half_knee) ** 2) / (2.0 * knee_db) * (1.0 / ratio - 1.0),
+            ),
+        )
+    else:
+        gain_db = np.where(over > 0.0, over * (1.0 / ratio - 1.0), 0.0)
+
+    gain_ctrl = 10.0 ** ((gain_db + makeup_db) / 20.0)
+    t_ctrl = np.arange(gain_ctrl.size, dtype=np.float64) * hop
+    gain = np.interp(np.arange(n, dtype=np.float64), t_ctrl, gain_ctrl)
+    return arr * gain[None, :]
+
+
+def transient_shaper(
+    stereo: np.ndarray,
+    sr: int,
+    *,
+    attack_db: float = 0.0,
+    sustain_db: float = 0.0,
+) -> np.ndarray:
+    """Shape transient attack vs. sustain body using dual-speed envelope followers."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0 or (attack_db == 0.0 and sustain_db == 0.0) or not np.any(arr):
+        return arr.copy()
+
+    hop = max(1, sr // 1000)
+    pad = (-n) % hop
+    padded = np.pad(arr, ((0, 0), (0, pad))) if pad else arr
+    peak_ctrl = np.max(np.abs(padded.reshape(2, -1, hop)), axis=(0, 2))
+    ctrl_sr = sr / hop
+
+    fast = _follow_envelope(peak_ctrl, ctrl_sr, attack_ms=1.5, release_ms=20.0)
+    slow = _follow_envelope(peak_ctrl, ctrl_sr, attack_ms=25.0, release_ms=180.0)
+    diff = fast - slow
+    norm = np.maximum(slow, 1e-6)
+    attack_mask = np.clip(diff / norm, 0.0, 2.0)
+    sustain_mask = np.clip(-diff / norm, 0.0, 2.0)
+
+    gain_db = attack_db * attack_mask + sustain_db * sustain_mask
+    gain_ctrl = 10.0 ** (np.clip(gain_db, -18.0, 18.0) / 20.0)
+    t_ctrl = np.arange(gain_ctrl.size, dtype=np.float64) * hop
+    gain = np.interp(np.arange(n, dtype=np.float64), t_ctrl, gain_ctrl)
+    return arr * gain[None, :]
+
+
+def linear_phase_eq(
+    stereo: np.ndarray,
+    sr: int,
+    bands: list[dict[str, float | str]],
+) -> np.ndarray:
+    """Zero-phase FFT equalizer supporting ``bell``, ``lowshelf``, and ``highshelf`` bands."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0 or not bands or not np.any(arr):
+        return arr.copy()
+    n_fft = 1 << int(math.ceil(math.log2(n + max(1024, sr // 4))))
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+    freqs_safe = np.maximum(freqs, 1.0)
+    gain_db = np.zeros_like(freqs)
+
+    for band in bands:
+        kind = str(band.get("type", "bell"))
+        f0 = max(10.0, float(band.get("freq_hz", 1000.0)))
+        g_db = float(band.get("gain_db", 0.0))
+        q = max(0.1, float(band.get("q", 1.0)))
+        if g_db == 0.0:
+            continue
+        if kind == "lowshelf":
+            t = 1.0 / (1.0 + (freqs_safe / f0) ** (2.0 * q))
+            gain_db += g_db * t
+        elif kind == "highshelf":
+            t = 1.0 / (1.0 + (f0 / freqs_safe) ** (2.0 * q))
+            gain_db += g_db * t
+        else:
+            oct_dist = np.log2(freqs_safe / f0)
+            gain_db += g_db * np.exp(-0.5 * (oct_dist * q * 2.0) ** 2)
+
+    gain_lin = 10.0 ** (gain_db / 20.0)
+    out = np.zeros_like(arr)
+    for ch in range(arr.shape[0]):
+        spec = np.fft.rfft(arr[ch], n=n_fft)
+        out[ch] = np.fft.irfft(spec * gain_lin, n=n_fft)[:n]
+    return out
+
+
+def multiband_compress(
+    stereo: np.ndarray,
+    sr: int,
+    *,
+    crossovers: tuple[float, float] = (180.0, 2500.0),
+    threshold_db: float = -18.0,
+    ratio: float = 2.5,
+    attack_ms: float = 12.0,
+    release_ms: float = 120.0,
+) -> np.ndarray:
+    """Zero-phase 3-band crossover + per-band stereo bus compression."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0 or not np.any(arr):
+        return arr.copy()
+    f_lo, f_hi = float(crossovers[0]), float(crossovers[1])
+    n_fft = 1 << int(math.ceil(math.log2(n + max(1024, sr // 4))))
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+
+    def _lp_mask(fc: float) -> np.ndarray:
+        bw = max(20.0, fc * 0.25)
+        u = np.clip((freqs - (fc - bw)) / (2.0 * bw), 0.0, 1.0)
+        return 0.5 * (1.0 + np.cos(math.pi * u))
+
+    m_low = _lp_mask(f_lo)
+    m_low_mid = _lp_mask(f_hi)
+    m_mid = np.maximum(0.0, m_low_mid - m_low)
+    m_high = np.maximum(0.0, 1.0 - m_low_mid)
+
+    out = np.zeros_like(arr)
+    for mask, att, rel in ((m_low, attack_ms * 1.5, release_ms * 1.3), (m_mid, attack_ms, release_ms), (m_high, attack_ms * 0.6, release_ms * 0.8)):
+        band_sig = np.zeros_like(arr)
+        for ch in range(arr.shape[0]):
+            band_sig[ch] = np.fft.irfft(np.fft.rfft(arr[ch], n=n_fft) * mask, n=n_fft)[:n]
+        out += compress_bus(band_sig, sr, threshold_db=threshold_db, ratio=ratio, attack_ms=att, release_ms=rel)
+    return out
+
+
+def true_peak_limit(
+    stereo: np.ndarray,
+    sr: int,
+    *,
+    ceiling_dbtp: float = -1.0,
+    target_lufs: float | None = None,
+    lookahead_ms: float = 5.0,
+    release_ms: float = 80.0,
+) -> np.ndarray:
+    """Lookahead True-Peak limiter with optional BS.1770 LUFS target scaling."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    n = arr.shape[1]
+    if n == 0 or not np.any(arr):
+        return arr.copy()
+
+    centered = arr - np.mean(arr, axis=1, keepdims=True)
+    work = np.stack([_one_pole_hp(centered[ch], sr, 10.0) for ch in range(2)])
+
+    if target_lufs is not None:
+        cur_lufs = measure_lufs(work, sr)["integrated_lufs"]
+        if cur_lufs > -69.0:
+            gain_db = float(target_lufs) - cur_lufs
+            work = work * (10.0 ** (np.clip(gain_db, -24.0, 24.0) / 20.0))
+
+    ceiling_lin = 10.0 ** (ceiling_dbtp / 20.0)
+    hop = max(1, sr // 2000)
+    pad = (-n) % hop
+    padded = np.pad(work, ((0, 0), (0, pad))) if pad else work
+    peaks_ctrl = np.max(np.abs(padded.reshape(2, -1, hop)), axis=(0, 2))
+    ctrl_sr = sr / hop
+    la_steps = max(1, int(round((lookahead_ms / 1000.0) * ctrl_sr)))
+
+    # Sliding window maximum for lookahead
+    if la_steps > 1 and peaks_ctrl.size >= la_steps:
+        win_max = np.lib.stride_tricks.sliding_window_view(
+            np.pad(peaks_ctrl, (0, la_steps - 1), mode="edge"), la_steps
+        ).max(axis=1)
+    else:
+        win_max = peaks_ctrl
+
+    req_gain = np.minimum(1.0, ceiling_lin / np.maximum(win_max, 1e-12))
+    # Smooth gain reductions (instant attack to 1-req, smooth release)
+    r_coef = math.exp(-1.0 / max(1e-6, (release_ms / 1000.0) * ctrl_sr))
+    gain_ctrl = np.empty_like(req_gain)
+    cur = 1.0
+    for i, g in enumerate(req_gain):
+        if g < cur:
+            cur = float(g)
+        else:
+            cur = r_coef * cur + (1.0 - r_coef) * float(g)
+        gain_ctrl[i] = cur
+
+    t_ctrl = np.arange(gain_ctrl.size, dtype=np.float64) * hop
+    gain = np.interp(np.arange(n, dtype=np.float64), t_ctrl, gain_ctrl)
+    limited = work * gain[None, :]
+
+    # Final true-peak safety trim for inter-sample peaks
+    tp_db = measure_true_peak_dbtp(limited)
+    if tp_db > ceiling_dbtp:
+        limited = limited * (10.0 ** ((ceiling_dbtp - tp_db) / 20.0))
+    return limited
+
+
 def export_audio(
-    stereo: np.ndarray, sr: int, out_wav: str, out_mp3: str | None = None
+    stereo: np.ndarray,
+    sr: int,
+    out_wav: str,
+    out_mp3: str | None = None,
+    *,
+    bit_depth: int = 16,
+    dither: bool = True,
 ) -> None:
-    """Write 16-bit stereo WAV and optionally encode to MP3 via ffmpeg."""
+    """Write 16- or 24-bit stereo WAV (with optional TPDF dither) and optionally encode MP3."""
+    if bit_depth not in (16, 24):
+        raise ValueError(f"bit_depth must be 16 or 24, got {bit_depth}")
     os.makedirs(os.path.dirname(os.path.abspath(out_wav)), exist_ok=True)
-    pcm = np.clip(stereo.T * 32767.0, -32767.0, 32767.0).astype("<i2")
+    arr = np.asarray(stereo, dtype=np.float64)
+    scale = 32767.0 if bit_depth == 16 else 8388607.0
+    scaled = arr.T * scale
+    if dither and arr.size > 0:
+        rng = np.random.default_rng(0)
+        tpdf = rng.random(scaled.shape) - rng.random(scaled.shape)
+        scaled = scaled + tpdf
+
     with wave.open(out_wav, "wb") as wf:
         wf.setnchannels(2)
-        wf.setsampwidth(2)
+        wf.setsampwidth(bit_depth // 8)
         wf.setframerate(sr)
-        wf.writeframes(pcm.tobytes())
+        if bit_depth == 16:
+            pcm = np.clip(np.rint(scaled), -32767.0, 32767.0).astype("<i2")
+            wf.writeframes(pcm.tobytes())
+        else:
+            vals = np.clip(np.rint(scaled), -8388607.0, 8388607.0).astype("<i4")
+            raw_bytes = vals.view(np.uint8).reshape(-1, 4)[:, :3]
+            wf.writeframes(raw_bytes.tobytes())
     if out_mp3:
         ffmpeg_bin = require_executable("ffmpeg", "encoding the mastered MP3")
         subprocess.run(

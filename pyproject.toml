@@ -49,6 +49,7 @@ Source = "https://github.com/Italbytz/agentic-asset-pipeline"
 [project.scripts]
 arcade-loop = "agentic_asset_pipeline.generate_arcade_loop:main"
 asset-doctor = "agentic_asset_pipeline.dependencies:main"
+audio-qa = "agentic_asset_pipeline.audio_qa:main"
 godot-shot-qa = "agentic_asset_pipeline.qa:main"
 logic-patches = "agentic_asset_pipeline.logic_patches:main"
 harmony-check = "agentic_asset_pipeline.harmony:main"
@@ -60,7 +61,7 @@ au-render = "agentic_asset_pipeline.au_render:main"
 stem-master = "agentic_asset_pipeline.stem_master:main"
 
 [tool.setuptools.package-data]
-agentic_asset_pipeline = ["data/*.json"]
+agentic_asset_pipeline = ["data/*.json", "data/presets/*.json"]
 
 [tool.setuptools.packages.find]
 where = ["."]

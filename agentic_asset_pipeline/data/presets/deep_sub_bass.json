@@ -1,0 +1,10 @@
+{
+  "id": "deep_sub_bass",
+  "role": "bass",
+  "description": "Clean phase-consistent sub bass with subtle harmonic warmth.",
+  "params": {
+    "synth": "sub_bass",
+    "gain": 0.65,
+    "warmth": 0.32
+  }
+}

@@ -24,11 +24,13 @@ from agentic_asset_pipeline import (
 )
 from agentic_asset_pipeline import (
     au_render,
+    audio_qa,
     generate_arcade_loop,
     harmony,
     instrument_probe,
     logic_patches,
     midi_master,
+    presets,
     qa,
     sequences,
     stem_master,
@@ -1338,7 +1340,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         source = (
             Path(__file__).resolve().parent.parent
             / "agentic_asset_pipeline"
-            / "track_spec.py"
+            / "track_render.py"
         ).read_text(encoding="utf-8")
         start = source.index('elif cur_lead_synth == "analog_lead":')
         block = source[start : source.index('elif cur_lead_synth == "fm_voice":', start)]
@@ -1743,6 +1745,259 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertGreater(report["velocity_gain_ratio_127_vs_35"], 2.0)
             self.assertEqual(report["suggested_preset"]["osc"], "supersaw")
             self.assertGreater(report["suggested_preset"]["cutoff_hz"], 500.0)
+
+    def test_dry_preview_bars_range_and_stems(self) -> None:
+        spec = {
+            "meta": {"title": "modes_test", "bpm": 120, "bars": 4, "loop": False, "seed": 11},
+            "instruments": {
+                "drums": {"style": "four_on_the_floor"},
+                "bass": {"synth": "sub_bass", "gain": 0.6},
+                "pad": {"synth": "supersaw", "gain": 0.35},
+                "arp": {"enabled": True, "synth": "pluck", "gain": 0.25},
+                "lead": {"synth": "analog_lead", "gain": 0.5},
+            },
+            "patterns": {
+                "chords": [[[60, 64, 67], 36, 0, 4]],
+                "lead": [[0, 0.0, 72, 1.0], [2, 0.0, 76, 1.0], [3, 0.0, 79, 1.0]],
+            },
+        }
+        sr = 8000
+        preview, tl_prev = track_spec.render_track_spec(spec, sr=sr, dry_preview=True)
+        self.assertTrue(tl_prev["dry_preview"])
+        self.assertEqual(preview.shape, (2, 8 * sr))
+        self.assertGreater(float(np.max(np.abs(preview))), 0.1)
+
+        sliced, tl_slice, stems = track_spec.render_track_with_stems(spec, sr=sr, bars_range=(2, 4))
+        self.assertEqual(tl_slice["bars_range"], [2, 4])
+        self.assertAlmostEqual(tl_slice["loop_duration"], 4.0, places=3)
+        self.assertEqual(sliced.shape, (2, 4 * sr))
+        for key in ("drums", "bass", "pad", "arp", "lead", "fx", "reverb"):
+            self.assertIn(key, stems)
+            self.assertEqual(stems[key].shape, (2, 4 * sr))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "modes.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            out_dir = Path(tmp) / "out"
+            rc = track_spec.main([str(spec_p), "--out-dir", str(out_dir), "--bars", "1-3", "--stems"])
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "modes_bars1-3.wav").exists())
+            self.assertTrue((out_dir / "stems" / "drums.wav").exists())
+            self.assertTrue((out_dir / "stems" / "lead.wav").exists())
+
+        with self.assertRaises(track_spec.TrackSpecError):
+            track_spec.parse_bars_range("3-2")
+
+    def test_dsp_mastering_lufs_compression_and_24bit_export(self) -> None:
+        sr = 16000
+        t = np.arange(sr * 2, dtype=np.float64) / sr
+        tone = 0.25 * np.sin(2.0 * np.pi * 440.0 * t)
+        stereo = np.stack([tone, tone])
+
+        comp = dsp_mastering.compress_bus(stereo, sr, threshold_db=-24.0, ratio=4.0, makeup_db=2.0)
+        self.assertEqual(comp.shape, stereo.shape)
+        shaped = dsp_mastering.transient_shaper(stereo, sr, attack_db=3.0, sustain_db=-2.0)
+        self.assertEqual(shaped.shape, stereo.shape)
+        eqed = dsp_mastering.linear_phase_eq(stereo, sr, [{"type": "bell", "freq_hz": 440.0, "gain_db": 3.0, "q": 1.0}])
+        self.assertGreater(float(np.sqrt(np.mean(eqed * eqed))), float(np.sqrt(np.mean(stereo * stereo))))
+        mb = dsp_mastering.multiband_compress(stereo, sr, threshold_db=-20.0, ratio=2.0)
+        self.assertEqual(mb.shape, stereo.shape)
+
+        limited = dsp_mastering.true_peak_limit(stereo, sr, ceiling_dbtp=-1.0, target_lufs=-14.0)
+        lufs = dsp_mastering.measure_lufs(limited, sr)
+        tp = dsp_mastering.measure_true_peak_dbtp(limited)
+        self.assertAlmostEqual(lufs["integrated_lufs"], -14.0, delta=0.8)
+        self.assertLessEqual(tp, -0.95)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav24 = Path(tmp) / "out24.wav"
+            dsp_mastering.export_audio(limited, sr, str(wav24), bit_depth=24, dither=True)
+            sr_read, read_back = instrument_probe.read_wav_stereo(wav24)
+            self.assertEqual(sr_read, sr)
+            self.assertEqual(read_back.shape, limited.shape)
+
+    def test_audio_qa_suite_and_cli(self) -> None:
+        spec = {
+            "meta": {"title": "qa_test", "bpm": 120, "bars": 4, "loop": False, "seed": 5},
+            "instruments": {
+                "drums": {"style": "four_on_the_floor"},
+                "bass": {"synth": "sub_bass", "gain": 0.65},
+                "pad": {"synth": "supersaw", "gain": 0.35},
+                "arp": {"enabled": False},
+                "lead": {"synth": "analog_lead", "gain": 0.45},
+            },
+            "sections": [
+                {"name": "Intro", "start_bar": 0, "end_bar": 2, "drums": "none", "pad_gain": 0.8},
+                {"name": "Drop", "start_bar": 2, "end_bar": 4, "drums": "four_on_the_floor"},
+            ],
+            "patterns": {
+                "chords": [[[60, 64, 67], 36, 0, 4]],
+                "lead": [[2, 0.0, 72, 1.0], [3, 0.0, 76, 1.0]],
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_p = Path(tmp) / "qa.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            out_dir = Path(tmp) / "out"
+            res = track_spec.render_track_file(spec_p, out_dir, export_stems=True)
+
+            report = audio_qa.check_wav(res["wav"], target_lufs=-14.0, lufs_tolerance=12.0, max_true_peak_dbtp=1.0)
+            self.assertTrue(report["passed"], msg=report["findings"])
+            self.assertGreater(report["stereo_correlation"], 0.0)
+
+            sr_r, st_r = instrument_probe.read_wav_stereo(res["wav"])
+            mastered_tp = dsp_mastering.true_peak_limit(st_r, sr_r, ceiling_dbtp=-1.0, target_lufs=-14.0)
+            tp_wav = out_dir / "mastered_tp.wav"
+            dsp_mastering.export_audio(mastered_tp, sr_r, str(tp_wav))
+            tp_report = audio_qa.check_wav(tp_wav, target_lufs=-14.0, lufs_tolerance=1.0, max_true_peak_dbtp=-0.9)
+            self.assertTrue(tp_report["passed"], msg=tp_report["findings"])
+
+            masking = audio_qa.analyze_stem_masking(out_dir / "stems")
+            self.assertIn("stem_bands_dbfs", masking)
+            self.assertIn("drums", masking["stem_bands_dbfs"])
+            self.assertIn("bass", masking["stem_bands_dbfs"])
+
+            arr = audio_qa.analyze_arrangement(spec_p)
+            self.assertFalse(arr["flatline_warning"])
+            self.assertGreater(arr["density_contrast"], 0)
+
+            ref = audio_qa.analyze_reference(res["wav"])
+            self.assertIn("estimated_bpm", ref)
+            self.assertIn("spectral_bands_dbfs", ref)
+
+            cri = audio_qa.critique_wav(res["wav"], command="echo ok:{wav}")
+            self.assertTrue(cri["hook_configured"])
+            self.assertIn("ok:", cri["multimodal_critique"])
+
+            self.assertEqual(audio_qa.main(["check", res["wav"], "--json"]), 0)
+            self.assertEqual(audio_qa.main(["masking", str(out_dir / "stems"), "--json"]), 0)
+            self.assertEqual(audio_qa.main(["arrangement", str(spec_p), "--json"]), 0)
+            self.assertEqual(audio_qa.main(["reference", res["wav"], "--json"]), 0)
+
+    def test_harmony_polyphony_and_structure_checks(self) -> None:
+        spec = {
+            "meta": {"title": "poly_test", "bpm": 120, "bars": 4, "loop": False},
+            "harmony": {"root": "C", "scale": "major", "policy": "guided"},
+            "patterns": {
+                # Bass root 60 collides with pad min 60; second chord jumps far
+                "chords": [
+                    [[60, 64, 67], 60, 0, 2],
+                    [[72, 76, 79], 36, 2, 4],
+                ],
+                # 4 identical bars without breath
+                "lead": [
+                    [b, k * 1.0, 72, 1.0]
+                    for b in range(4)
+                    for k in range(4)
+                ],
+            },
+        }
+        report = harmony.analyze_harmony(spec)
+        st = report["structure"]
+        self.assertGreater(st["register_collision_count"], 0)
+        self.assertGreater(st["voice_leading_avg_semitones"], 4.0)
+        self.assertEqual(st["max_identical_lead_run"], 4)
+        self.assertLess(st["lead_breath_ratio"], 0.15)
+        metrics = {d["metric"] for d in st["diagnostics"]}
+        self.assertIn("register_collisions", metrics)
+        self.assertIn("max_identical_lead_run", metrics)
+
+    def test_humanize_schema_and_deterministic_render(self) -> None:
+        base = {
+            "meta": {"title": "hum_test", "bpm": 120, "bars": 2, "loop": False, "seed": 9},
+            "instruments": {
+                "drums": {"style": "four_on_the_floor"},
+                "bass": {"synth": "sub_bass", "gain": 0.6},
+                "pad": {"synth": "none"},
+                "arp": {"enabled": False},
+                "lead": {"synth": "fm_lead", "gain": 0.5},
+            },
+            "patterns": {
+                "chords": [[[60, 64, 67], 36, 0, 2]],
+                "lead": [[0, 0.0, 72, 0.5], [0, 1.0, 74, 0.5], [1, 0.0, 76, 0.5]],
+            },
+        }
+        hum = {
+            **base,
+            "instruments": {
+                **base["instruments"],
+                "drums": {"style": "four_on_the_floor", "humanize": {"timing_ms": 12.0, "velocity": 0.2}},
+                "lead": {"synth": "fm_lead", "gain": 0.5, "humanize": {"timing_ms": 10.0, "velocity": 0.15}},
+            },
+        }
+        a_plain, _ = track_spec.render_track_spec(base, sr=8000, dry_preview=True)
+        a_hum1, _ = track_spec.render_track_spec(hum, sr=8000, dry_preview=True)
+        a_hum2, _ = track_spec.render_track_spec(hum, sr=8000, dry_preview=True)
+        np.testing.assert_array_equal(a_hum1, a_hum2)
+        self.assertGreater(float(np.max(np.abs(a_hum1 - a_plain))), 1e-4)
+
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"humanize\.timing_ms"):
+            track_spec.validate_track_spec(
+                {**base, "instruments": {**base["instruments"], "lead": {"synth": "fm_lead", "humanize": {"timing_ms": 99.0}}}}
+            )
+
+    def test_family_probes_and_preset_registry(self) -> None:
+        self.assertIn("analog_lead_brass", presets.list_presets())
+        self.assertIn("warm_supersaw_pad", presets.list_presets())
+        self.assertIn("deep_sub_bass", presets.list_presets())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            for fam in ("melodic", "bass", "pad", "drums"):
+                mid = instrument_probe.write_probe_midi(tmp_p / f"probe_{fam}.mid", family=fam)
+                self.assertTrue(mid.exists())
+                self.assertGreater(mid.stat().st_size, 32)
+
+            batch_mid = instrument_probe.write_batch_probe_midi(
+                tmp_p / "batch.mid",
+                [
+                    {"name": "lead_1", "family": "melodic", "program": 62},
+                    {"name": "bass_1", "family": "bass", "program": 39},
+                    {"name": "kit_1", "family": "drums"},
+                ],
+            )
+            self.assertTrue(batch_mid.exists())
+
+            # Synthetic drums probe bounce
+            sr = 16000
+            total_s, _ = instrument_probe.FAMILY_SEGMENTS["drums"]
+            buf = np.zeros((2, int(total_s * sr)), dtype=np.float64)
+            rng = np.random.default_rng(1)
+            dsp_mastering.place_stereo(buf, dsp_mastering.synth_kick(sr, rng), 3.0, sr, gain=0.9)
+            dsp_mastering.place_stereo(buf, dsp_mastering.synth_snare(sr, rng), 7.5, sr, gain=0.8)
+            dsp_mastering.place_stereo(buf, dsp_mastering.synth_hat(sr, rng, open_=False), 13.5, sr, gain=0.7)
+            dsp_mastering.place_stereo(buf, dsp_mastering.synth_hat(sr, rng, open_=True), 18.0, sr, gain=0.7)
+            dsp_mastering.place_stereo(buf, dsp_mastering.synth_impact(sr, rng, dur=1.5), 19.5, sr, gain=0.7)
+            drum_wav = tmp_p / "drums_probe.wav"
+            dsp_mastering.export_audio(buf, sr, str(drum_wav))
+
+            rep = instrument_probe.analyze_probe_wav(drum_wav, family="drums")
+            self.assertEqual(rep["family"], "drums")
+            self.assertGreater(rep["drum_hits"]["kick"]["peak"], 0.2)
+            self.assertGreater(rep["drum_hits"]["snare"]["hf_ratio_above_4k"], 0.05)
+
+        spec_with_preset = {
+            "meta": {"title": "preset_test", "bpm": 120, "bars": 2, "loop": False},
+            "instruments": {
+                "drums": {"style": "none"},
+                "bass": {"preset": "deep_sub_bass"},
+                "pad": {"preset": "warm_supersaw_pad"},
+                "arp": {"enabled": False},
+                "lead": {"preset": "analog_lead_brass", "gain": 0.55},
+            },
+            "patterns": {
+                "chords": [[[60, 64, 67], 36, 0, 2]],
+                "lead": [[0, 0.0, 72, 1.0]],
+            },
+        }
+        audio, tl = track_spec.render_track_spec(spec_with_preset, sr=8000, dry_preview=True)
+        self.assertGreater(float(np.max(np.abs(audio))), 0.05)
+        self.assertEqual(tl["bars"], 2)
+
+        with self.assertRaisesRegex(track_spec.TrackSpecError, r"Unknown instrument preset"):
+            track_spec.validate_track_spec(
+                {**spec_with_preset, "instruments": {"lead": {"preset": "nonexistent_preset"}}}
+            )
 
 
 if __name__ == "__main__":

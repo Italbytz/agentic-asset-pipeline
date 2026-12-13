@@ -126,6 +126,125 @@ def _frame_scope(sections: list[dict[str, Any]], bar: int, config: dict[str, Any
     return "global"
 
 
+def analyze_polyphony_and_structure(spec: dict[str, Any]) -> dict[str, Any]:
+    """Analyze register collisions, chord voice-leading smoothness, phrasing breath, and loop monotony."""
+    spec = expand_spec(spec)
+    bars = int(spec.get("meta", {}).get("bars", 0))
+    patterns = spec.get("patterns", {})
+    segments = chord_segments(spec) if patterns.get("chords") else []
+    bass_steps = patterns.get(
+        "bass_pattern",
+        [[i * 0.5, 12 if i % 4 == 3 else 0, 0.45, 1.0] for i in range(8)],
+    )
+    lead_notes = patterns.get("lead", [])
+
+    # 1. Voice-leading smoothness across consecutive chord segments
+    chord_jumps: list[float] = []
+    for prev_seg, next_seg in zip(segments, segments[1:]):
+        prev_notes = sorted(int(n) for n in prev_seg["notes"])
+        next_notes = sorted(int(n) for n in next_seg["notes"])
+        if prev_notes and next_notes:
+            # Nearest-pitch distance per note in next_notes
+            dists = [min(abs(nn - pn) for pn in prev_notes) for nn in next_notes]
+            chord_jumps.append(sum(dists) / len(dists))
+    voice_leading_avg = round(sum(chord_jumps) / len(chord_jumps), 3) if chord_jumps else 0.0
+    voice_leading_max = round(max(chord_jumps), 3) if chord_jumps else 0.0
+
+    # 2. Register collisions per bar (bass vs pad / bass vs lead)
+    lead_by_bar: dict[int, list[tuple[float, int, float]]] = {}
+    for ev in lead_notes:
+        b = int(ev[0])
+        lead_by_bar.setdefault(b, []).append((float(ev[1]), int(ev[2]), float(ev[3])))
+
+    register_collisions: list[dict[str, Any]] = []
+    for seg in segments:
+        pad_min = min(int(n) for n in seg["notes"])
+        bass_root = int(seg["root"])
+        for b in range(int(seg["start_bar"]), int(seg["end_bar"])):
+            bass_pitches = [
+                bass_root + int(ev[2] if len(ev) == 5 else ev[1])
+                for ev in bass_steps
+                if len(ev) == 4 or int(ev[0]) == b
+            ]
+            bass_max = max(bass_pitches, default=bass_root)
+            if bass_max >= pad_min:
+                register_collisions.append(
+                    {"bar": b, "pair": ["bass", "pad"], "bass_max": bass_max, "upper_min": pad_min}
+                )
+            if b in lead_by_bar:
+                lead_min = min(n[1] for n in lead_by_bar[b])
+                if bass_max >= lead_min:
+                    register_collisions.append(
+                        {"bar": b, "pair": ["bass", "lead"], "bass_max": bass_max, "upper_min": lead_min}
+                    )
+
+    # 3. Phrasing breath ratio & loop monotony on lead
+    bar_sigs: list[tuple[tuple[float, int, float], ...]] = []
+    breath_bars = 0
+    for b in range(bars):
+        evs = sorted(lead_by_bar.get(b, []))
+        bar_sigs.append(tuple((round(bt, 3), pitch, round(dur, 3)) for bt, pitch, dur in evs))
+        covered = sum(min(4.0 - bt, dur) for bt, _p, dur in evs)
+        if covered <= 3.0:
+            breath_bars += 1
+    breath_ratio = round(breath_bars / bars, 4) if bars else 1.0
+
+    max_identical_run = 0
+    cur_run = 0
+    prev_sig: tuple[tuple[float, int, float], ...] | None = None
+    for sig in bar_sigs:
+        if sig and sig == prev_sig:
+            cur_run += 1
+            max_identical_run = max(max_identical_run, cur_run + 1)
+        else:
+            cur_run = 0
+        prev_sig = sig
+
+    structure_diagnostics: list[dict[str, Any]] = []
+    if register_collisions:
+        structure_diagnostics.append(
+            {
+                "severity": "warning",
+                "metric": "register_collisions",
+                "message": f"{len(register_collisions)} bass/upper register collision(s) detected",
+            }
+        )
+    if voice_leading_avg > 4.0:
+        structure_diagnostics.append(
+            {
+                "severity": "warning",
+                "metric": "voice_leading_avg_semitones",
+                "message": f"Average chord voice-leading distance is {voice_leading_avg:.2f} semitones (> 4.0)",
+            }
+        )
+    if lead_notes and breath_ratio < 0.15 and bars >= 4:
+        structure_diagnostics.append(
+            {
+                "severity": "warning",
+                "metric": "breath_ratio",
+                "message": f"Lead melody has low phrasing breath ratio ({breath_ratio:.2f} < 0.15)",
+            }
+        )
+    if max_identical_run >= 4:
+        structure_diagnostics.append(
+            {
+                "severity": "warning",
+                "metric": "max_identical_lead_run",
+                "message": f"Lead repeats the exact same bar {max_identical_run} times consecutively",
+            }
+        )
+
+    return {
+        "voice_leading_avg_semitones": voice_leading_avg,
+        "voice_leading_max_semitones": voice_leading_max,
+        "register_collision_count": len(register_collisions),
+        "register_collisions": register_collisions[:20],
+        "lead_breath_ratio": breath_ratio,
+        "max_identical_lead_run": max_identical_run,
+        "diagnostics": structure_diagnostics,
+    }
+
+
 def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
     """Analyze lead melody against a declared scale and the active chord per bar.
 
@@ -133,12 +252,14 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
     judged against the same explicit events the renderer hears.
     """
     spec = expand_spec(spec)
+    structure = analyze_polyphony_and_structure(spec)
     config = _harmony_config(spec)
     if config is None:
         return {
             "enabled": False,
             "policy": "off",
             "note_count": len(spec.get("patterns", {}).get("lead", [])),
+            "structure": structure,
             "diagnostics": [],
         }
 
@@ -326,6 +447,7 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
             }
             for i, section in enumerate(sections)
         ],
+        "structure": structure,
         "diagnostics": diagnostics,
         "passed": not diagnostics,
     }
@@ -370,6 +492,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Strong-beat outside: {metrics['strong_beat_outside_chord_rate']:.1%}")
         print(f"  Maximum leap:        {metrics['max_leap_semitones']} semitones")
         print(f"  Outside-chord run:   {metrics['max_outside_chord_run']}")
+        st = report.get("structure", {})
+        if st:
+            print(f"  Voice-leading avg:   {st['voice_leading_avg_semitones']} semitones")
+            print(f"  Register collisions: {st['register_collision_count']}")
+            print(f"  Lead breath ratio:   {st['lead_breath_ratio']:.1%}")
+            print(f"  Identical lead run:  {st['max_identical_lead_run']} bar(s)")
+            for sdiag in st.get("diagnostics", []):
+                print(f"  [STRUCTURE] {sdiag['message']}")
         if report["diagnostics"]:
             for diagnostic in report["diagnostics"]:
                 print(f"  [{diagnostic['severity'].upper()}] {diagnostic['message']}")

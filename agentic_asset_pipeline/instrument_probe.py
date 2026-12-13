@@ -31,40 +31,139 @@ PROBE_SEGMENTS: list[dict[str, Any]] = [
 ]
 PROBE_TOTAL_SEC = 22.0
 
+FAMILY_SEGMENTS: dict[str, tuple[float, list[dict[str, Any]]]] = {
+    "melodic": (PROBE_TOTAL_SEC, PROBE_SEGMENTS),
+    "bass": (
+        16.0,
+        [
+            {"name": "C1", "notes": [24], "vel": 100, "start_s": 0.0, "dur_s": 2.0},
+            {"name": "C2", "notes": [36], "vel": 100, "start_s": 2.5, "dur_s": 2.0},
+            {"name": "C3", "notes": [48], "vel": 100, "start_s": 5.0, "dur_s": 2.0},
+            {"name": "oct_low", "notes": [24], "vel": 110, "start_s": 7.5, "dur_s": 0.45},
+            {"name": "oct_high", "notes": [36], "vel": 110, "start_s": 8.0, "dur_s": 0.45},
+            {"name": "vel_40", "notes": [36], "vel": 40, "start_s": 9.5, "dur_s": 1.5},
+            {"name": "vel_127", "notes": [36], "vel": 127, "start_s": 12.0, "dur_s": 2.0},
+        ],
+    ),
+    "pad": (
+        15.0,
+        [
+            {"name": "C3_single", "notes": [48], "vel": 95, "start_s": 0.0, "dur_s": 3.0},
+            {"name": "Cmaj7_chord", "notes": [48, 52, 55, 59], "vel": 95, "start_s": 4.5, "dur_s": 3.0},
+            {"name": "Cmaj7_soft", "notes": [48, 52, 55, 59], "vel": 45, "start_s": 9.0, "dur_s": 3.0},
+        ],
+    ),
+    "drums": (
+        24.0,
+        [
+            {"name": "kick_40", "notes": [36], "vel": 40, "start_s": 0.0, "dur_s": 0.25},
+            {"name": "kick_90", "notes": [36], "vel": 90, "start_s": 1.5, "dur_s": 0.25},
+            {"name": "kick_127", "notes": [36], "vel": 127, "start_s": 3.0, "dur_s": 0.25},
+            {"name": "snare_40", "notes": [38], "vel": 40, "start_s": 4.5, "dur_s": 0.25},
+            {"name": "snare_90", "notes": [38], "vel": 90, "start_s": 6.0, "dur_s": 0.25},
+            {"name": "snare_127", "notes": [38], "vel": 127, "start_s": 7.5, "dur_s": 0.25},
+            {"name": "rim_100", "notes": [40], "vel": 100, "start_s": 9.0, "dur_s": 0.25},
+            {"name": "hat_c_40", "notes": [42], "vel": 40, "start_s": 10.5, "dur_s": 0.15},
+            {"name": "hat_c_90", "notes": [42], "vel": 90, "start_s": 12.0, "dur_s": 0.15},
+            {"name": "hat_c_127", "notes": [42], "vel": 127, "start_s": 13.5, "dur_s": 0.15},
+            {"name": "hat_o_40", "notes": [46], "vel": 40, "start_s": 15.0, "dur_s": 0.4},
+            {"name": "hat_o_90", "notes": [46], "vel": 90, "start_s": 16.5, "dur_s": 0.4},
+            {"name": "hat_o_127", "notes": [46], "vel": 127, "start_s": 18.0, "dur_s": 0.4},
+            {"name": "crash_127", "notes": [49], "vel": 127, "start_s": 19.5, "dur_s": 0.5},
+        ],
+    ),
+}
 
-def write_probe_midi(out_path: str | Path, program: int = 81) -> Path:
-    """Write the standardized 22-second 120-BPM probe MIDI for Logic Pro / DAW sampling."""
+
+def _encode_probe_track(
+    segments: list[dict[str, Any]],
+    total_sec: float,
+    *,
+    program: int = 81,
+    channel: int = 0,
+    track_name: str = "instrument_probe",
+    include_tempo: bool = True,
+) -> bytes:
     tpqn = 480
     bpm = 120
     us_per_quarter = int(round(60_000_000 / bpm))
     ticks_per_sec = tpqn * (bpm / 60.0)
 
-    events: list[tuple[int, bytes]] = [(0, bytes([0xC0, program & 0x7F]))]
-    for seg in PROBE_SEGMENTS:
+    events: list[tuple[int, bytes]] = []
+    if channel != 9:
+        events.append((0, bytes([0xC0 | (channel & 0x0F), program & 0x7F])))
+    for seg in segments:
         t0 = int(round(seg["start_s"] * ticks_per_sec))
         dur_tk = int(round(seg["dur_s"] * ticks_per_sec))
         for note in seg["notes"]:
-            add_midi_note(events, 0, note, seg["vel"], t0, dur_tk)
+            add_midi_note(events, channel & 0x0F, note, seg["vel"], t0, dur_tk)
 
     events.sort(key=lambda e: (e[0], 0 if (e[1][0] & 0xF0) == 0xC0 else 1))
 
     trk = bytearray()
-    name_bytes = b"instrument_probe"
+    name_bytes = track_name.encode("ascii", errors="replace")
     trk.extend(b"\x00\xFF\x03" + _vlq(len(name_bytes)) + name_bytes)
-    trk.extend(b"\x00\xFF\x51\x03" + us_per_quarter.to_bytes(3, "big"))
+    if include_tempo:
+        trk.extend(b"\x00\xFF\x51\x03" + us_per_quarter.to_bytes(3, "big"))
     last_t = 0
     for tk, msg in events:
         trk.extend(_vlq(max(0, tk - last_t)))
         last_t = tk
         trk.extend(msg)
-    end_tick = int(round(PROBE_TOTAL_SEC * ticks_per_sec))
+    end_tick = int(round(total_sec * ticks_per_sec))
     trk.extend(_vlq(max(0, end_tick - last_t)) + b"\xFF\x2F\x00")
+    return b"MTrk" + struct.pack(">I", len(trk)) + bytes(trk)
 
-    hdr = b"MThd" + struct.pack(">IHHH", 6, 0, 1, tpqn)
-    mtrk = b"MTrk" + struct.pack(">I", len(trk)) + bytes(trk)
+
+def write_probe_midi(
+    out_path: str | Path,
+    program: int = 81,
+    *,
+    family: str = "melodic",
+) -> Path:
+    """Write a standardized 120-BPM probe MIDI for Logic Pro / DAW sampling."""
+    if family not in FAMILY_SEGMENTS:
+        raise ValueError(f"Unsupported probe family {family!r}; expected one of {sorted(FAMILY_SEGMENTS)}")
+    total_sec, segments = FAMILY_SEGMENTS[family]
+    channel = 9 if family == "drums" else 0
+    mtrk = _encode_probe_track(segments, total_sec, program=program, channel=channel, track_name=f"probe_{family}")
+    hdr = b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(hdr + mtrk)
+    return out
+
+
+def write_batch_probe_midi(
+    out_path: str | Path,
+    entries: list[dict[str, Any]],
+) -> Path:
+    """Write a Format-1 multi-track probe MIDI for bouncing multiple patches in one DAW project."""
+    if not entries:
+        raise ValueError("entries must be non-empty")
+    tracks: list[bytes] = []
+    for idx, entry in enumerate(entries):
+        family = str(entry.get("family", "melodic"))
+        if family not in FAMILY_SEGMENTS:
+            raise ValueError(f"Unsupported probe family {family!r}")
+        total_sec, segments = FAMILY_SEGMENTS[family]
+        program = int(entry.get("program", 81))
+        name = str(entry.get("name", f"probe_{idx + 1}_{family}"))
+        channel = 9 if family == "drums" else (idx % 9)
+        tracks.append(
+            _encode_probe_track(
+                segments,
+                total_sec,
+                program=program,
+                channel=channel,
+                track_name=name,
+                include_tempo=(idx == 0),
+            )
+        )
+    hdr = b"MThd" + struct.pack(">IHHH", 6, 1, len(tracks), 480)
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(hdr + b"".join(tracks))
     return out
 
 
@@ -180,55 +279,143 @@ def _estimate_adsr(mono: np.ndarray, sr: int, dur_s: float) -> dict[str, float]:
     }
 
 
-def analyze_probe_wav(wav_path: str | Path) -> dict[str, Any]:
+def _analyze_drum_hit(stereo: np.ndarray, sr: int, start_s: float, end_s: float) -> dict[str, Any]:
+    seg = _segment_slice(stereo, sr, start_s, end_s)
+    mono = 0.5 * (seg[0] + seg[1])
+    peak = float(np.max(np.abs(mono))) if mono.size else 0.0
+    if peak <= 1e-9:
+        return {"peak": 0.0, "decay_t60_s": 0.0, "hf_ratio_above_4k": 0.0, "stereo_side_mid_ratio": 0.0}
+    hop = max(1, int(round(0.005 * sr)))
+    n_hops = max(1, mono.size // hop)
+    rms = np.array([np.sqrt(np.mean(mono[i * hop : (i + 1) * hop] ** 2)) for i in range(n_hops)])
+    rms_peak = float(np.max(rms)) if rms.size else peak
+    pk_idx = int(np.argmax(rms))
+    below = np.where(rms[pk_idx:] <= rms_peak * 0.01)[0]
+    t60_s = (int(below[0]) * 0.005) if below.size else ((n_hops - pk_idx) * 0.005)
+
+    spec = np.abs(np.fft.rfft(mono)) ** 2
+    freqs = np.fft.rfftfreq(mono.size, d=1.0 / sr)
+    tot_e = float(np.sum(spec)) + 1e-12
+    hf_e = float(np.sum(spec[freqs >= 4000.0]))
+    mid_rms = float(np.sqrt(np.mean((0.5 * (seg[0] + seg[1])) ** 2)))
+    side_rms = float(np.sqrt(np.mean((0.5 * (seg[0] - seg[1])) ** 2)))
+    return {
+        "peak": round(peak, 4),
+        "decay_t60_s": round(float(t60_s), 4),
+        "hf_ratio_above_4k": round(hf_e / tot_e, 4),
+        "stereo_side_mid_ratio": round(side_rms / max(1e-9, mid_rms), 4),
+    }
+
+
+def analyze_probe_wav(
+    wav_path: str | Path,
+    *,
+    family: str = "melodic",
+    fit_synth: str | None = None,
+    out_preset: str | None = None,
+) -> dict[str, Any]:
     """Analyze a bounced probe WAV and suggest matching NumPy synth parameters."""
+    if family not in FAMILY_SEGMENTS:
+        raise ValueError(f"Unsupported probe family {family!r}; expected one of {sorted(FAMILY_SEGMENTS)}")
     sr, stereo = read_wav_stereo(wav_path)
 
-    c4_full = _segment_slice(stereo, sr, 6.0, 9.0)
-    c4_mono = 0.5 * (c4_full[0] + c4_full[1])
-    adsr = _estimate_adsr(c4_mono, sr, dur_s=2.0)
+    if family == "drums":
+        hits = {
+            "kick": _analyze_drum_hit(stereo, sr, 3.0, 4.2),
+            "snare": _analyze_drum_hit(stereo, sr, 7.5, 8.7),
+            "hat_closed": _analyze_drum_hit(stereo, sr, 13.5, 14.5),
+            "hat_open": _analyze_drum_hit(stereo, sr, 18.0, 19.3),
+            "crash": _analyze_drum_hit(stereo, sr, 19.5, 21.5),
+        }
+        report: dict[str, Any] = {
+            "sr": sr,
+            "family": "drums",
+            "duration_s": round(stereo.shape[1] / sr, 3),
+            "drum_hits": hits,
+            "suggested_preset": {
+                "synth": fit_synth or "drums",
+                "kick_decay_s": hits["kick"]["decay_t60_s"],
+                "snare_hf_ratio": hits["snare"]["hf_ratio_above_4k"],
+                "hat_open_decay_s": hits["hat_open"]["decay_t60_s"],
+            },
+        }
+    else:
+        if family == "bass":
+            t0, t1, dur_s, f0 = 2.5, 4.5, 2.0, 65.4064
+            att0, att1, sus0, sus1 = 2.5, 2.7, 3.0, 4.3
+            v_lo0, v_lo1, v_hi0, v_hi1 = 9.5, 11.0, 12.0, 14.0
+        elif family == "pad":
+            t0, t1, dur_s, f0 = 0.0, 3.0, 3.0, 130.8128
+            att0, att1, sus0, sus1 = 0.0, 0.35, 1.0, 2.7
+            v_lo0, v_lo1, v_hi0, v_hi1 = 9.0, 12.0, 4.5, 7.5
+        else:
+            t0, t1, dur_s, f0 = 6.0, 9.0, 2.0, 261.6256
+            att0, att1, sus0, sus1 = 6.0, 6.20, 6.5, 7.8
+            v_lo0, v_lo1, v_hi0, v_hi1 = 13.5, 14.5, 16.5, 17.5
 
-    c4_attack = _segment_slice(stereo, sr, 6.0, 6.20)
-    c4_sustain = _segment_slice(stereo, sr, 6.5, 7.8)
-    c4_sus_mono = 0.5 * (c4_sustain[0] + c4_sustain[1])
+        full_seg = _segment_slice(stereo, sr, t0, t1)
+        full_mono = 0.5 * (full_seg[0] + full_seg[1])
+        adsr = _estimate_adsr(full_mono, sr, dur_s=dur_s)
 
-    harm = _harmonic_profile(c4_sus_mono, sr, 261.6256)
-    centroid_att = _spectral_centroid_hz(0.5 * (c4_attack[0] + c4_attack[1]), sr)
-    centroid_sus = _spectral_centroid_hz(c4_sus_mono, sr)
+        att_seg = _segment_slice(stereo, sr, att0, att1)
+        sus_seg = _segment_slice(stereo, sr, sus0, sus1)
+        sus_mono = 0.5 * (sus_seg[0] + sus_seg[1])
 
-    mid_rms = float(np.sqrt(np.mean((0.5 * (c4_sustain[0] + c4_sustain[1])) ** 2)))
-    side_rms = float(np.sqrt(np.mean((0.5 * (c4_sustain[0] - c4_sustain[1])) ** 2)))
-    stereo_width = round(side_rms / max(1e-9, mid_rms), 4)
+        harm = _harmonic_profile(sus_mono, sr, f0)
+        centroid_att = _spectral_centroid_hz(0.5 * (att_seg[0] + att_seg[1]), sr)
+        centroid_sus = _spectral_centroid_hz(sus_mono, sr)
 
-    v35 = _segment_slice(stereo, sr, 13.5, 14.5)
-    v127 = _segment_slice(stereo, sr, 16.5, 17.5)
-    v35_rms = float(np.sqrt(np.mean(v35 ** 2)))
-    v127_rms = float(np.sqrt(np.mean(v127 ** 2)))
-    vel_gain_ratio = round(v127_rms / max(1e-9, v35_rms), 3)
+        mid_rms = float(np.sqrt(np.mean((0.5 * (sus_seg[0] + sus_seg[1])) ** 2)))
+        side_rms = float(np.sqrt(np.mean((0.5 * (sus_seg[0] - sus_seg[1])) ** 2)))
+        stereo_width = round(side_rms / max(1e-9, mid_rms), 4)
 
-    # Suggest clean-room NumPy synth parameters
-    cutoff_est = float(np.clip(centroid_sus * 2.2, 600.0, 9000.0))
-    env_delta = max(0.0, (centroid_att - centroid_sus) * 2.0)
-    preset = {
-        "osc": "supersaw" if harm["even_odd_ratio"] >= 0.65 else "polyblep_pulse",
-        "sub_mix": round(float(np.clip(harm["sub_ratio"] * 0.8, 0.0, 0.6)), 3),
-        "chorus_mix": round(float(np.clip(stereo_width * 0.9, 0.0, 0.65)), 3),
-        "cutoff_hz": round(cutoff_est, 1),
-        "filter_env_hz": round(float(np.clip(env_delta, 0.0, 5000.0)), 1),
-        **adsr,
-    }
+        v_lo = _segment_slice(stereo, sr, v_lo0, v_lo1)
+        v_hi = _segment_slice(stereo, sr, v_hi0, v_hi1)
+        v_lo_rms = float(np.sqrt(np.mean(v_lo ** 2)))
+        v_hi_rms = float(np.sqrt(np.mean(v_hi ** 2)))
+        vel_gain_ratio = round(v_hi_rms / max(1e-9, v_lo_rms), 3)
 
-    return {
-        "sr": sr,
-        "duration_s": round(stereo.shape[1] / sr, 3),
-        "adsr": adsr,
-        "harmonics_c4": harm,
-        "centroid_attack_hz": round(centroid_att, 1),
-        "centroid_sustain_hz": round(centroid_sus, 1),
-        "stereo_side_mid_ratio": stereo_width,
-        "velocity_gain_ratio_127_vs_35": vel_gain_ratio,
-        "suggested_preset": preset,
-    }
+        cutoff_est = float(np.clip(centroid_sus * 2.2, 400.0, 9000.0))
+        env_delta = max(0.0, (centroid_att - centroid_sus) * 2.0)
+        osc_default = "supersaw" if harm["even_odd_ratio"] >= 0.65 else "polyblep_pulse"
+        preset = {
+            "osc": fit_synth or osc_default,
+            "sub_mix": round(float(np.clip(harm["sub_ratio"] * 0.8, 0.0, 0.6)), 3),
+            "chorus_mix": round(float(np.clip(stereo_width * 0.9, 0.0, 0.65)), 3),
+            "cutoff_hz": round(cutoff_est, 1),
+            "filter_env_hz": round(float(np.clip(env_delta, 0.0, 5000.0)), 1),
+            **adsr,
+        }
+        report = {
+            "sr": sr,
+            "family": family,
+            "duration_s": round(stereo.shape[1] / sr, 3),
+            "adsr": adsr,
+            "harmonics_c4": harm,
+            "centroid_attack_hz": round(centroid_att, 1),
+            "centroid_sustain_hz": round(centroid_sus, 1),
+            "stereo_side_mid_ratio": stereo_width,
+            "velocity_gain_ratio_127_vs_35": vel_gain_ratio,
+            "suggested_preset": preset,
+        }
+
+    if out_preset:
+        from .presets import save_preset
+
+        role = "drums" if family == "drums" else ("bass" if family == "bass" else ("pad" if family == "pad" else "lead"))
+        params = dict(report["suggested_preset"])
+        if "osc" in params and "synth" not in params:
+            params["synth"] = params.pop("osc")
+        preset_payload = {
+            "id": out_preset,
+            "role": role,
+            "description": f"Calibrated {family} preset derived from {Path(wav_path).name}.",
+            "params": params,
+        }
+        saved_path = save_preset(out_preset, preset_payload)
+        report["saved_preset"] = str(saved_path)
+
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -238,18 +425,48 @@ def main(argv: list[str] | None = None) -> int:
     p_gen = sub.add_parser("generate", help="Write standardized probe MIDI")
     p_gen.add_argument("--out", default="probe_instrument.mid", help="Output MIDI path")
     p_gen.add_argument("--program", type=int, default=81, help="GM program (default: 81 Saw Lead)")
+    p_gen.add_argument(
+        "--family",
+        choices=sorted(FAMILY_SEGMENTS),
+        default="melodic",
+        help="Probe family (melodic, bass, pad, drums)",
+    )
+    p_gen.add_argument(
+        "--batch-json",
+        default=None,
+        help="Optional JSON array of {name, family, program} entries for multi-track batch MIDI",
+    )
 
     p_ana = sub.add_parser("analyze", help="Analyze bounced probe WAV")
     p_ana.add_argument("wav", help="Path to bounced probe WAV")
+    p_ana.add_argument(
+        "--family",
+        choices=sorted(FAMILY_SEGMENTS),
+        default="melodic",
+        help="Probe family (melodic, bass, pad, drums)",
+    )
+    p_ana.add_argument("--fit", default=None, help="Target synth family name for preset generation")
+    p_ana.add_argument("--out-preset", default=None, help="Save calibrated preset JSON to registry under this ID")
     p_ana.add_argument("--json-out", default=None, help="Optional JSON output file")
 
     args = parser.parse_args(argv)
     if args.cmd == "generate":
-        out = write_probe_midi(args.out, program=args.program)
-        print(f"Wrote probe MIDI ({PROBE_TOTAL_SEC:.1f}s) -> {out}")
+        if args.batch_json:
+            entries = json.loads(Path(args.batch_json).read_text(encoding="utf-8"))
+            out = write_batch_probe_midi(args.out, entries)
+            print(f"Wrote batch probe MIDI ({len(entries)} tracks) -> {out}")
+            return 0
+        out = write_probe_midi(args.out, program=args.program, family=args.family)
+        total_sec, _ = FAMILY_SEGMENTS[args.family]
+        print(f"Wrote {args.family} probe MIDI ({total_sec:.1f}s) -> {out}")
         return 0
 
-    report = analyze_probe_wav(args.wav)
+    report = analyze_probe_wav(
+        args.wav,
+        family=args.family,
+        fit_synth=args.fit,
+        out_preset=args.out_preset,
+    )
     print(json.dumps(report, indent=2))
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(report, indent=2), encoding="utf-8")
