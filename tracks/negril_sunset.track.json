@@ -7,11 +7,11 @@
     "seed": 77
   },
   "instruments": {
-    "drums": { "style": "one_drop" },
-    "bass": { "synth": "sub_bass", "warmth": 0.48, "gain": 0.78, "drive": 1.30, "waveshape_mode": "asym_tube", "cutoff_hz": 900.0, "q": 1.1 },
-    "pad": { "synth": "drawbar_organ", "skank": true, "gain": 0.36, "chorus_mix": 0.30, "chorus_voices": 4 },
+    "drums": { "preset": "steel_reggae_kit", "style": "one_drop" },
+    "bass": { "preset": "deep_sub_bass", "gain": 0.78 },
+    "pad": { "preset": "rotary_drawbar_organ", "skank": true, "gain": 0.36 },
     "arp": { "enabled": false },
-    "lead": { "synth": "karplus_strong", "damping": 0.9965, "brightness": 0.52, "strike_mix": 0.38, "gain": 0.50 }
+    "lead": { "preset": "wooden_marimba", "gain": 0.55 }
   },
   "patterns": {
     "chords": [

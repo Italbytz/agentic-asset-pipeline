@@ -8,19 +8,19 @@
     "loop": false
   },
   "instruments": {
-    "drums": { "style": "none" },
-    "bass": { "synth": "sub_bass", "warmth": 0.45, "gain": 0.42, "drive": 1.45, "waveshape_mode": "asym_tube" },
-    "pad": { "synth": "supersaw", "gain": 0.34, "chorus_mix": 0.42, "chorus_voices": 4, "cutoff_hz": 2600.0, "lfo_to_cutoff": 500.0, "lfo_rate_beats": 4.0 },
-    "arp": { "enabled": true, "synth": "pluck", "decay": 16.0, "gain": 0.24 },
-    "lead": { "synth": "fm_lead", "bright": 1.0, "gain": 0.42, "cutoff_hz": 4200.0, "q": 1.4, "filter_env_hz": 2200.0 }
+    "drums": { "preset": "punch_kit_electronic", "style": "none" },
+    "bass": { "preset": "big_saw_bass", "gain": 0.42 },
+    "pad": { "preset": "warm_supersaw_pad", "gain": 0.34, "chorus_voices": 4, "lfo_to_cutoff": 500.0, "lfo_rate_beats": 4.0 },
+    "arp": { "preset": "drop_saw_pluck", "enabled": true, "gain": 0.22 },
+    "lead": { "preset": "wide_saw_lead", "gain": 0.82, "reverb_mix": 0.0, "presence_hz": 1400.0, "presence_gain": 1.85, "presence_q": 1.0 }
   },
   "sections": [
     { "name": "I · IGNITION (Intro)", "start_bar": 0, "end_bar": 4, "drums": "none", "bass": "none", "arp_gain": 0.0 },
     { "name": "I · IGNITION (Pulse)", "start_bar": 4, "end_bar": 6, "drums": "half_kick", "bass": "sub_pad", "arp_gain": 0.0 },
     { "name": "I · IGNITION (Rise)", "start_bar": 6, "end_bar": 8, "drums": "half_kick", "bass": "sub_pad", "arp_gain": 0.35 },
-    { "name": "II · LATTICE", "start_bar": 8, "end_bar": 16, "drums": "hats_kick", "hats_16th": false, "bass": "sub_bass", "arp_gain": 1.0 },
-    { "name": "III · CANTICLE", "start_bar": 16, "end_bar": 24, "drums": "four_on_the_floor", "hats_16th": true, "bass": "sub_bass", "arp_gain": 0.70, "lead_bright": 1.0 },
-    { "name": "IV · SUPERNOVA", "start_bar": 24, "end_bar": 32, "drums": "four_on_the_floor", "open_hat": true, "hats_16th": true, "bass": "sub_bass", "arp_gain": 1.0, "lead_bright": 1.35 },
+    { "name": "II · LATTICE", "start_bar": 8, "end_bar": 16, "drums": "hats_kick", "hats_16th": false, "bass": "analog_lead", "arp_gain": 1.0 },
+    { "name": "III · CANTICLE", "start_bar": 16, "end_bar": 24, "drums": "four_on_the_floor", "hats_16th": true, "bass": "analog_lead", "arp_gain": 0.70, "lead_bright": 1.0 },
+    { "name": "IV · SUPERNOVA", "start_bar": 24, "end_bar": 32, "drums": "four_on_the_floor", "open_hat": true, "hats_16th": true, "bass": "analog_lead", "arp_gain": 1.0, "lead_bright": 1.35 },
     { "name": "CODA", "start_bar": 32, "end_bar": 36, "drums": "none", "bass": "sub_pad", "arp_gain": 0.0 }
   ],
   "fx": {

@@ -6,7 +6,10 @@ Reproducible, agent-friendly asset pipeline for games and Web3D (`FluidSynth`, `
 
 All assets (audio, 3D meshes, normal maps, QA screenshots) can be generated **reproducibly, deterministically, and without manual GUI clicks** via Python scripts or CLI:
 - **Scalability:** Whether 2 or 20 game themes, new tracks, meshes, and QA checks run in batch/CLI.
-- **Four-Pillar Audio Architecture:** (1) Pure NumPy DSP (`track_spec.py`, `dsp_mastering.py`), (2) Hybrid MIDI + SoundFont + NumPy DSP (`midi_master.py`), (3) DAW / Logic Pro stems + NumPy DSP (`stem_master.py`), and (4) **offline AudioUnit instrument rendering** (`au_render.py`, macOS) which needs no SoundFont, no DAW and no GUI.
+- **Streamlined Audio Architecture:**
+  1. **Standard (Out-of-the-Box, Zero External Deps):** Pure NumPy DSP + calibrated presets (`track_spec.py`, `presets.py`, `dsp_mastering.py`) + pure-NumPy SFZ multi-sample player (`sfz_sampler.py`) + automated QA (`audio_qa.py`).
+  2. **Pro / DAW Escape Hatch:** Export Format-1 MIDI (`render-track --midi --logic-midi`) → Logic Pro (default GM auto-mapping or curated `.logic.md` patches) → master bounced stems via `stem-master`.
+  *(Legacy / Internal: `midi_master.py` remains available for optional FluidSynth SoundFont workflows; `au_render.py` serves as an internal macOS AudioUnit calibration probe.)*
 - **Engine Integration:** Beyond seamless loops (**2× loop trick**), audio pipelines optionally output a **60 fps timeline (`kicks`, `bands`)** for shader and camera synchronization.
 
 ## Installation
@@ -148,7 +151,7 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 ## Audio Comparison
 
-[`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across all five workflows (`01_numpy_dsp.ogg`, `02_fluidsynth_raw.ogg`, `03_midi_master_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
+[`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across the recommended workflows (`01_numpy_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
 
 ## Full-Stack Composition Showcases
 

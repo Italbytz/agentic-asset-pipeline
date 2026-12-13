@@ -1,0 +1,152 @@
+{
+  "meta": {
+    "title": "Celestial Horizon (5-Act Demoscene Trance)",
+    "style": "Demoscene Trance / Cinematic Electro",
+    "bpm": 124,
+    "bars": 40,
+    "seed": 108,
+    "loop": false,
+    "swing": 0.04
+  },
+  "harmony": {
+    "root": "F#",
+    "scale": "natural_minor",
+    "policy": "strict",
+    "limits": {
+      "max_outside_scale_rate": 0.0,
+      "max_outside_chord_rate": 0.15,
+      "max_strong_beat_outside_chord_rate": 0.0,
+      "max_leap_semitones": 9,
+      "max_outside_chord_run": 1
+    }
+  },
+  "instruments": {
+    "drums": { "preset": "punch_kit_electronic", "style": "none" },
+    "bass": { "preset": "big_saw_bass", "gain": 0.44 },
+    "pad": { "preset": "warm_supersaw_pad", "gain": 0.34, "chorus_voices": 4, "lfo_to_cutoff": 450.0, "lfo_rate_beats": 4.0 },
+    "arp": { "preset": "drop_saw_pluck", "enabled": true, "gain": 0.22 },
+    "lead": { "preset": "wide_saw_lead", "gain": 0.84, "reverb_mix": 0.0, "presence_hz": 1450.0, "presence_gain": 1.85, "presence_q": 1.0 }
+  },
+  "sections": [
+    { "name": "I · DAWN SIGNAL (Intro)", "start_bar": 0, "end_bar": 4, "drums": "none", "bass": "none", "arp_gain": 0.0 },
+    { "name": "I · DAWN SIGNAL (Pulse)", "start_bar": 4, "end_bar": 8, "drums": "half_kick", "bass": "sub_pad", "arp_gain": 0.45 },
+    { "name": "II · ORBITAL ASCENT", "start_bar": 8, "end_bar": 16, "drums": "hats_kick", "hats_16th": false, "bass": "analog_lead", "arp_gain": 1.0 },
+    { "name": "III · CELESTIAL THEME", "start_bar": 16, "end_bar": 24, "drums": "four_on_the_floor", "hats_16th": true, "bass": "analog_lead", "arp_gain": 0.72 },
+    { "name": "IV · NEBULA BREAKDOWN", "start_bar": 24, "end_bar": 28, "drums": "half_kick", "bass": "sub_pad", "arp_gain": 0.38, "lead_gain": 0.0 },
+    { "name": "V · SUPERNOVA", "start_bar": 28, "end_bar": 36, "drums": "four_on_the_floor", "open_hat": true, "hats_16th": true, "bass": "analog_lead", "arp_gain": 1.0, "lead_gain": 1.08 },
+    { "name": "CODA · HORIZON", "start_bar": 36, "end_bar": 40, "drums": "none", "bass": "sub_pad", "arp_gain": 0.0 }
+  ],
+  "fx": {
+    "impacts": [8, 16, 28, 36],
+    "risers": [7, 15, 27],
+    "snare_rolls": [15, 27],
+    "breath_bars": [15, 27],
+    "final_kicks": [36],
+    "fade_out_bar": 36,
+    "fade_out_rate": 0.48
+  },
+  "patterns": {
+    "chords": [
+      [[54, 57, 61, 66], 42, 0, 1],
+      [[50, 54, 57, 62], 38, 1, 2],
+      [[52, 57, 61, 64], 45, 2, 3],
+      [[52, 56, 59, 64], 40, 3, 4],
+
+      [[54, 57, 61, 66], 42, 4, 5],
+      [[50, 54, 57, 62], 38, 5, 6],
+      [[52, 57, 61, 64], 45, 6, 7],
+      [[52, 56, 59, 64], 40, 7, 8],
+
+      [[54, 57, 61, 66], 42, 8, 9],
+      [[50, 54, 57, 62], 38, 9, 10],
+      [[52, 57, 61, 64], 45, 10, 11],
+      [[52, 56, 59, 64], 40, 11, 12],
+
+      [[54, 57, 61, 66], 42, 12, 13],
+      [[50, 54, 57, 62], 38, 13, 14],
+      [[50, 54, 59, 62], 35, 14, 15],
+      [[52, 56, 61, 64], 37, 15, 16],
+
+      [[54, 57, 61, 66], 42, 16, 17],
+      [[50, 54, 57, 62], 38, 17, 18],
+      [[52, 57, 61, 64], 45, 18, 19],
+      [[52, 56, 59, 64], 40, 19, 20],
+
+      [[54, 57, 61, 66], 42, 20, 21],
+      [[50, 54, 57, 62], 38, 21, 22],
+      [[50, 54, 59, 62], 35, 22, 23],
+      [[52, 56, 61, 64], 37, 23, 24],
+
+      [[54, 57, 61, 66], 42, 24, 25],
+      [[50, 54, 57, 62], 38, 25, 26],
+      [[50, 54, 59, 62], 35, 26, 27],
+      [[52, 56, 61, 64], 37, 27, 28],
+
+      [[54, 57, 61, 66], 42, 28, 29],
+      [[50, 54, 57, 62], 38, 29, 30],
+      [[52, 57, 61, 64], 45, 30, 31],
+      [[52, 56, 59, 64], 40, 31, 32],
+
+      [[54, 57, 61, 66], 42, 32, 33],
+      [[50, 54, 57, 62], 38, 33, 34],
+      [[50, 54, 59, 62], 35, 34, 35],
+      [[52, 56, 61, 64], 37, 35, 36],
+
+      [[54, 57, 61, 66], 42, 36, 40]
+    ],
+    "bass_pattern": [
+      [0.0, 0, 0.22, 0.90], [0.5, 0, 0.22, 0.58], [1.0, 0, 0.22, 0.88], [1.5, 12, 0.22, 0.62],
+      [2.0, 0, 0.22, 0.90], [2.5, 0, 0.22, 0.58], [3.0, 7, 0.22, 0.80], [3.5, 12, 0.22, 0.65]
+    ],
+    "arp_step_beats": 0.25,
+    "rhythm": [
+      { "gen": "euclidean", "bars": [16, 24], "hits": 5, "steps": 16, "rotation": 2, "voices": ["shaker", "clap"], "assign": "cycle", "gain": 0.26, "pan": 0.22 },
+      { "gen": "euclidean", "bars": [28, 36], "hits": 7, "steps": 16, "rotation": 1, "voices": ["shaker", "clap", "rim"], "assign": "cycle", "gain": 0.30, "pan": -0.20 }
+    ],
+    "lead": [
+      [16, 0.0, 73, 1.5], [16, 1.5, 76, 0.5], [16, 2.0, 78, 1.5],
+      [17, 0.0, 74, 1.0], [17, 1.0, 73, 1.0], [17, 2.0, 69, 1.5],
+      [18, 0.0, 76, 1.5], [18, 1.5, 78, 0.5], [18, 2.0, 81, 1.5],
+      [19, 0.0, 76, 1.0], [19, 1.0, 74, 1.0], [19, 2.0, 71, 1.5],
+
+      [20, 0.0, 73, 1.0], [20, 1.0, 76, 1.0], [20, 2.0, 78, 1.5],
+      [21, 0.0, 81, 1.5], [21, 1.5, 78, 0.5], [21, 2.0, 74, 1.5],
+      [22, 0.0, 74, 1.0], [22, 1.0, 78, 1.0], [22, 2.0, 83, 1.5],
+      [23, 0.0, 80, 1.5], [23, 1.5, 76, 0.5], [23, 2.0, 73, 1.5],
+
+      [28, 0.0, 78, 1.0], [28, 1.0, 81, 1.0], [28, 2.0, 85, 1.5],
+      [29, 0.0, 86, 1.0], [29, 1.0, 85, 1.0], [29, 2.0, 81, 1.5],
+      [30, 0.0, 85, 1.5], [30, 1.5, 88, 0.5], [30, 2.0, 85, 1.0], [30, 3.0, 81, 1.0],
+      [31, 0.0, 83, 1.5], [31, 1.5, 80, 0.5], [31, 2.0, 76, 1.5],
+
+      [32, 0.0, 78, 1.0], [32, 1.0, 85, 1.0], [32, 2.0, 90, 1.5],
+      [33, 0.0, 86, 1.0], [33, 1.0, 85, 1.0], [33, 2.0, 81, 1.5],
+      [34, 0.0, 83, 1.5], [34, 1.5, 86, 0.5], [34, 2.0, 83, 1.0], [34, 3.0, 78, 1.0],
+      [35, 0.0, 80, 1.0], [35, 1.0, 76, 1.0], [35, 2.0, 73, 1.5],
+
+      [36, 0.0, 78, 6.0]
+    ]
+  },
+  "dsp": {
+    "pad_cutoff_points": [
+      [0.0, 280.0], [0.1, 620.0], [0.2, 1350.0], [0.4, 2400.0],
+      [0.6, 1200.0], [0.7, 3200.0], [0.9, 4400.0], [1.0, 480.0]
+    ],
+    "arp_cutoff_points": [
+      [0.1, 650.0], [0.2, 1750.0], [0.4, 3400.0], [0.6, 1100.0], [0.7, 4600.0], [0.9, 5200.0], [1.0, 1400.0]
+    ],
+    "sidechain_depth": 0.62,
+    "sidechain_release": 9.5,
+    "delay_beats": 0.75,
+    "delay_fb": 0.36,
+    "delay_damp_hz": 2400.0,
+    "delay_hp_hz": 220.0,
+    "reverb_length_s": 2.2,
+    "reverb_rt60": 1.85,
+    "reverb_mix": 0.42,
+    "mid_side_mono_hz": 130.0,
+    "mid_side_width": 1.28,
+    "drive": 1.24,
+    "peak": 0.87
+  }
+}
