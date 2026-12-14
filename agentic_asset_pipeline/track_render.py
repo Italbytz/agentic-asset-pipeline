@@ -955,7 +955,9 @@ def render_track_with_stems(
         for t_idx, extra in enumerate(patterns.get("extra_tracks", [])):
             extra_gain = float(extra.get("gain", 0.5))
             extra_pan = float(np.clip(extra.get("pan", 0.0), -1.0, 1.0))
-            for ev in extra.get("notes", []):
+            extra_sfz = extra.get("sfz") or extra.get("sfz_path")
+            extra_synth = str(extra.get("synth", "sfz" if extra_sfz else "analog_lead"))
+            for n_idx, ev in enumerate(extra.get("notes", [])):
                 eb, ebt, en, ed = ev[:4]
                 vel = int(ev[4]) if len(ev) == 5 else 92
                 bar_int = int(eb)
@@ -967,20 +969,28 @@ def render_track_with_stems(
                 dur_s = eff_ed * beat_sec
                 if dry_preview:
                     sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
+                elif extra_synth == "sfz" and extra_sfz:
+                    sig = sfz_sampler.render_sfz_note(
+                        extra_sfz, int(en), dur_s, sr, velocity=vel, rr_index=n_idx
+                    )
+                elif extra_synth == "pluck":
+                    sig = dsp.synth_pluck(f, dur_s, sr, duty=0.35, decay=9.0)
+                elif extra_synth == "fm_lead":
+                    sig = dsp.synth_fm_lead(f, dur_s, sr, bright=float(extra.get("bright", 1.0)))
                 else:
                     sig = dsp.synth_analog_lead(
                         f,
                         dur_s,
                         sr,
                         rng,
-                        voices=2,
-                        detune_cents=10.0,
-                        pulse_mix=0.35,
-                        cutoff_hz=2600.0,
-                        amp_attack_s=0.015,
-                        amp_decay_s=0.25,
-                        amp_sustain=0.65,
-                        amp_release_s=0.14,
+                        voices=int(extra.get("voices", 2)),
+                        detune_cents=float(extra.get("detune_cents", 10.0)),
+                        pulse_mix=float(extra.get("pulse_mix", 0.35)),
+                        cutoff_hz=float(extra.get("cutoff_hz", 2600.0)),
+                        amp_attack_s=float(extra.get("amp_attack_s", 0.015)),
+                        amp_decay_s=float(extra.get("amp_decay_s", 0.25)),
+                        amp_sustain=float(extra.get("amp_sustain", 0.65)),
+                        amp_release_s=float(extra.get("amp_release_s", 0.14)),
                     )
                 dsp.place_stereo(
                     lead,

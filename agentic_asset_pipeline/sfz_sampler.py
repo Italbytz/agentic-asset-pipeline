@@ -66,6 +66,7 @@ class SfzRegion:
     loop_mode: str = "no_loop"
     loop_start: int = 0
     loop_end: int = 0
+    offset: int = 0
     seq_length: int = 1
     seq_position: int = 1
 
@@ -204,6 +205,7 @@ def load_sfz(sfz_spec: str | Path) -> SfzInstrument:
                     loop_mode=merged.get("loop_mode", "no_loop").lower(),
                     loop_start=int(float(merged.get("loop_start", 0))),
                     loop_end=int(float(merged.get("loop_end", 0))),
+                    offset=max(0, int(float(merged.get("offset", 0)))),
                     seq_length=max(1, int(float(merged.get("seq_length", 1)))),
                     seq_position=max(1, int(float(merged.get("seq_position", 1)))),
                 )
@@ -266,16 +268,24 @@ def render_sfz_note(
         total_s = dur_s + rel_s
         n_want = max(2, int(round(total_s * sr)))
         n_src = wav.shape[1]
+        start_idx = min(max(0, r.offset), max(0, n_src - 2))
+        if start_idx == 0 and n_src > 64:
+            mono_abs = np.max(np.abs(wav), axis=0)
+            pk = float(np.max(mono_abs))
+            if pk > 1e-6:
+                first_audible = int(np.argmax(mono_abs > 0.02 * pk))
+                if 0 < first_audible < n_src - 64:
+                    start_idx = first_audible
 
         if r.loop_mode == "loop_continuous" and r.loop_end > r.loop_start and r.loop_end < n_src:
-            idx = np.arange(n_want, dtype=np.float64) * ratio
+            idx = float(start_idx) + np.arange(n_want, dtype=np.float64) * ratio
             loop_len = float(r.loop_end - r.loop_start)
             idx = np.where(idx >= r.loop_end, r.loop_start + np.mod(idx - r.loop_start, loop_len), idx)
             n_out = n_want
         else:
-            max_out = int(math.floor((n_src - 1) / max(1e-6, ratio)))
+            max_out = int(math.floor((n_src - 1 - start_idx) / max(1e-6, ratio)))
             n_out = max(2, min(n_want, max_out))
-            idx = np.arange(n_out, dtype=np.float64) * ratio
+            idx = float(start_idx) + np.arange(n_out, dtype=np.float64) * ratio
 
         src_x = np.arange(n_src, dtype=np.float64)
         ch_l = np.interp(idx, src_x, wav[0])
@@ -292,6 +302,9 @@ def render_sfz_note(
             # Smooth exponential-like release fade over rel_s
             t_rel = np.arange(rel_n, dtype=np.float64) / float(sr)
             env[gate_n:] *= np.exp(-t_rel * (4.6 / max(0.02, rel_s)))
+        elif n_out < n_want:
+            fade_n = min(n_out, max(8, int(round(0.025 * sr))))
+            env[-fade_n:] *= np.linspace(1.0, 0.0, fade_n)
 
         gain = (10.0 ** (r.volume_db / 20.0)) * ((max(1, min(127, velocity)) / 127.0) ** 1.1)
         pan_rad = (float(np.clip(r.pan, -100.0, 100.0)) / 100.0 + 1.0) * math.pi / 4.0
