@@ -26,18 +26,30 @@ def saw_wave(phase: np.ndarray) -> np.ndarray:
     return 2.0 * (phase % 1.0) - 1.0
 
 
-def _polyblep(phase: np.ndarray, dt: float) -> np.ndarray:
+def _polyblep(phase: np.ndarray, dt: float | np.ndarray) -> np.ndarray:
     """Compute the PolyBLEP residual around phase discontinuities of width dt."""
     out = np.zeros_like(phase, dtype=np.float64)
-    if dt <= 0.0:
+    if np.isscalar(dt):
+        if float(dt) <= 0.0:
+            return out
+        mask_start = phase < dt
+        if np.any(mask_start):
+            t = phase[mask_start] / dt
+            out[mask_start] = 2.0 * t - t * t - 1.0
+        mask_end = phase > (1.0 - dt)
+        if np.any(mask_end):
+            t = (phase[mask_end] - 1.0) / dt
+            out[mask_end] = t * t + 2.0 * t + 1.0
         return out
-    mask_start = phase < dt
+    dt_arr = np.asarray(dt, dtype=np.float64)
+    valid = dt_arr > 0.0
+    mask_start = valid & (phase < dt_arr)
     if np.any(mask_start):
-        t = phase[mask_start] / dt
+        t = phase[mask_start] / dt_arr[mask_start]
         out[mask_start] = 2.0 * t - t * t - 1.0
-    mask_end = phase > (1.0 - dt)
+    mask_end = valid & (phase > (1.0 - dt_arr))
     if np.any(mask_end):
-        t = (phase[mask_end] - 1.0) / dt
+        t = (phase[mask_end] - 1.0) / dt_arr[mask_end]
         out[mask_end] = t * t + 2.0 * t + 1.0
     return out
 
@@ -345,6 +357,15 @@ def synth_analog_lead(
     tail_s: float | None = None,
     filter_keytrack: float = 0.0,
     filter_poles: int = 1,
+    start_freq: float | None = None,
+    glide_s: float = 0.0,
+    vibrato_rate_hz: float = 0.0,
+    vibrato_cents: float = 0.0,
+    vibrato_delay_s: float = 0.0,
+    pwm_rate_hz: float = 0.0,
+    pwm_depth: float = 0.0,
+    velocity: float = 1.0,
+    vel_to_cutoff: float = 0.0,
 ) -> np.ndarray:
     """Synthesize a unison-detuned analog brass lead, natively stereo `(2, n)`.
 
@@ -397,11 +418,47 @@ def synth_analog_lead(
 
     mix = float(np.clip(pulse_mix, 0.0, 1.0))
     dur_exact = n / float(sr)
+    t_arr = np.arange(n, dtype=np.float64) / float(sr)
+
+    use_varfreq = (
+        (start_freq is not None and float(glide_s) > 0.0 and float(start_freq) > 0.0)
+        or (float(vibrato_cents) != 0.0 and float(vibrato_rate_hz) > 0.0)
+        or (float(pwm_depth) != 0.0 and float(pwm_rate_hz) > 0.0)
+    )
+    if use_varfreq:
+        freq_traj = np.full(n, float(freq), dtype=np.float64)
+        if start_freq is not None and float(glide_s) > 0.0 and float(start_freq) > 0.0:
+            n_glide = min(n, max(1, int(round(float(glide_s) * sr))))
+            freq_traj[:n_glide] = float(start_freq) * ((float(freq) / float(start_freq)) ** np.linspace(0.0, 1.0, n_glide))
+        if float(vibrato_cents) != 0.0 and float(vibrato_rate_hz) > 0.0:
+            vib_env = np.clip((t_arr - float(vibrato_delay_s)) / 0.12, 0.0, 1.0) if float(vibrato_delay_s) > 0.0 else 1.0
+            vib = np.sin(2.0 * np.pi * float(vibrato_rate_hz) * t_arr) * float(vibrato_cents) * vib_env
+            freq_traj = freq_traj * (2.0 ** (vib / 1200.0))
+        if float(pwm_depth) != 0.0 and float(pwm_rate_hz) > 0.0:
+            duty_arr: np.ndarray | float = np.clip(
+                float(duty) + float(pwm_depth) * np.sin(2.0 * np.pi * float(pwm_rate_hz) * t_arr),
+                0.08,
+                0.92,
+            )
+        else:
+            duty_arr = float(np.clip(duty, 0.05, 0.95))
+    else:
+        freq_traj = None
+        duty_arr = float(duty)
+
     out = np.zeros((2, n), dtype=np.float64)
     for offset, pan in zip(cents, pans):
-        voice_freq = freq * (2.0 ** (float(offset) / 1200.0))
-        saw = _polyblep_saw_samples(voice_freq, n, sr, phase0=float(rng.random()))
-        pulse = polyblep_pulse(voice_freq, dur_exact, sr, duty=duty, phase0=float(rng.random()))[:n]
+        ratio = 2.0 ** (float(offset) / 1200.0)
+        if freq_traj is not None:
+            dt_arr = np.clip((freq_traj * ratio) / float(sr), 0.0, 0.49)
+            ph = (float(rng.random()) + np.cumsum(dt_arr) - dt_arr) % 1.0
+            saw = (2.0 * ph - 1.0) - _polyblep(ph, dt_arr)
+            ph2 = (ph + (1.0 - duty_arr)) % 1.0
+            pulse = np.where(ph < duty_arr, 1.0, -1.0) + _polyblep(ph, dt_arr) - _polyblep(ph2, dt_arr)
+        else:
+            voice_freq = freq * ratio
+            saw = _polyblep_saw_samples(voice_freq, n, sr, phase0=float(rng.random()))
+            pulse = polyblep_pulse(voice_freq, dur_exact, sr, duty=duty, phase0=float(rng.random()))[:n]
         wave = (1.0 - mix) * saw + mix * pulse
         angle = (float(pan) + 1.0) * np.pi / 4.0
         out[0] += wave * math.cos(angle)
@@ -409,8 +466,12 @@ def synth_analog_lead(
     out *= math.sqrt(2.0) / voice_count
 
     if sub_level > 0.0:
-        t = np.arange(n, dtype=np.float64) / float(sr)
-        sub = np.sin(2.0 * np.pi * (freq / (2.0 ** int(sub_octave))) * t) * float(sub_level)
+        sub_f = (freq_traj if freq_traj is not None else float(freq)) / (2.0 ** int(sub_octave))
+        if isinstance(sub_f, np.ndarray):
+            sub_ph = 2.0 * np.pi * np.cumsum(sub_f / float(sr))
+            sub = np.sin(sub_ph) * float(sub_level)
+        else:
+            sub = np.sin(2.0 * np.pi * sub_f * t_arr) * float(sub_level)
         out[0] += sub
         out[1] += sub
 
@@ -437,7 +498,8 @@ def synth_analog_lead(
         base_cutoff = float(cutoff_hz)
         if float(filter_keytrack) != 0.0:
             base_cutoff *= (max(1.0, float(freq)) / 261.6256) ** float(filter_keytrack)
-        cutoff = np.clip(base_cutoff + float(filter_env_hz) * env, 20.0, 0.45 * float(sr))
+        vel_scale = max(0.25, 1.0 + float(vel_to_cutoff) * (float(velocity) - 0.8))
+        cutoff = np.clip(base_cutoff * vel_scale + float(filter_env_hz) * vel_scale * env, 20.0, 0.45 * float(sr))
         out = svf_filter(out, sr, cutoff, q=q, mode=filter_mode, poles=int(filter_poles))
     return out
 

@@ -439,6 +439,25 @@ def render_track_with_stems(
     arp_step_beats = float(patterns.get("arp_step_beats", 0.25))
     lead_notes = patterns.get("lead", [])
     rhythm_events = patterns.get("rhythm", [])
+    cc64_events = sorted(
+        (float(cb) * beats_per_bar + float(cbt), int(val))
+        for cb, cbt, ctrl, val in patterns.get("cc", [])
+        if int(ctrl) == 64
+    )
+
+    def _sustained_dur_beats(start_beat: float, dur_beats: float) -> float:
+        end_beat = start_beat + dur_beats
+        if not cc64_events:
+            return dur_beats
+        pedal_down = False
+        for t_cc, val in cc64_events:
+            if t_cc <= end_beat:
+                pedal_down = val >= 64
+            elif pedal_down and val < 64:
+                return max(dur_beats, t_cc - start_beat)
+        if pedal_down:
+            return max(dur_beats, float(bars) * beats_per_bar - start_beat)
+        return dur_beats
 
     sec_defaults = {
         "drums": drum_style,
@@ -461,6 +480,8 @@ def render_track_with_stems(
     for rep in range(reps):
         rng = np.random.default_rng(seed)
         rep_off = rep * loop_dur - render_origin_sec
+        prev_bass_freq: float | None = None
+        prev_lead_freq: float | None = None
         k_all, k_rel = _build_drums(
             drums,
             drum_style,
@@ -700,7 +721,17 @@ def render_track_with_stems(
                                     width=float(bass_cfg.get("width", 1.35)),
                                     filter_keytrack=float(bass_cfg.get("filter_keytrack", 0.0)),
                                     filter_poles=int(bass_cfg.get("filter_poles", 1)),
+                                    start_freq=prev_bass_freq,
+                                    glide_s=float(bass_cfg.get("glide_s", 0.0)),
+                                    vibrato_rate_hz=float(bass_cfg.get("vibrato_rate_hz", 0.0)),
+                                    vibrato_cents=float(bass_cfg.get("vibrato_cents", 0.0)),
+                                    vibrato_delay_s=float(bass_cfg.get("vibrato_delay_s", 0.0)),
+                                    pwm_rate_hz=float(bass_cfg.get("pwm_rate_hz", 0.0)),
+                                    pwm_depth=float(bass_cfg.get("pwm_depth", 0.0)),
+                                    velocity=float(rel_g),
+                                    vel_to_cutoff=float(bass_cfg.get("vel_to_cutoff", 0.0)),
                                 )
+                                prev_bass_freq = f
                             elif cur_bass == "polyblep_pulse":
                                 raw = dsp.polyblep_pulse(f, dur_s, sr, duty=float(bass_cfg.get("duty", 0.35)))
                                 env = dsp.adsr_envelope(
@@ -807,7 +838,8 @@ def render_track_with_stems(
                 lt_rel = (float(bar_i) * beats_per_bar + float(bt_in_bar)) * beat_sec
                 lt_abs = rep_off + lt_rel
                 f = dsp.midi_hz(float(midi_note))
-                dur_s = float(dur_b) * beat_sec
+                eff_dur_b = _sustained_dur_beats(float(bar_i) * beats_per_bar + float(bt_in_bar), float(dur_b))
+                dur_s = eff_dur_b * beat_sec
                 if dry_preview:
                     sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
                 elif cur_lead_synth == "sfz":
@@ -866,7 +898,17 @@ def render_track_with_stems(
                         tail_s=lead_cfg.get("release_tail_s", None),
                         filter_keytrack=float(lead_cfg.get("filter_keytrack", 0.0)),
                         filter_poles=int(lead_cfg.get("filter_poles", 1)),
+                        start_freq=prev_lead_freq if prev_lead_freq is not None else lead_cfg.get("start_freq", None),
+                        glide_s=float(lead_cfg.get("glide_s", 0.0)),
+                        vibrato_rate_hz=float(lead_cfg.get("vibrato_rate_hz", 0.0)),
+                        vibrato_cents=float(lead_cfg.get("vibrato_cents", 0.0)),
+                        vibrato_delay_s=float(lead_cfg.get("vibrato_delay_s", 0.0)),
+                        pwm_rate_hz=float(lead_cfg.get("pwm_rate_hz", 0.0)),
+                        pwm_depth=float(lead_cfg.get("pwm_depth", 0.0)),
+                        velocity=float(lead_cfg.get("velocity", 1.0)),
+                        vel_to_cutoff=float(lead_cfg.get("vel_to_cutoff", 0.0)),
                     )
+                    prev_lead_freq = f
                 elif cur_lead_synth == "mallet":
                     sig = dsp.synth_mallet(
                         f,
@@ -921,7 +963,8 @@ def render_track_with_stems(
                     continue
                 et_abs = rep_off + (float(eb) * beats_per_bar + float(ebt)) * beat_sec
                 f = dsp.midi_hz(float(en))
-                dur_s = float(ed) * beat_sec
+                eff_ed = _sustained_dur_beats(float(eb) * beats_per_bar + float(ebt), float(ed))
+                dur_s = eff_ed * beat_sec
                 if dry_preview:
                     sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
                 else:

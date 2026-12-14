@@ -373,6 +373,17 @@ def export_track_midi(
     def _has_notes(evs: list[tuple[int, bytes]]) -> bool:
         return any((msg[0] & 0xF0) == 0x90 for _, msg in evs)
 
+    for cb, cbt, ctrl, val in patterns.get("cc", []):
+        t_cc = int(round((float(cb) * beats_per_bar + float(cbt)) * tpqn))
+        if _has_notes(tracks["lead"]):
+            tracks["lead"].append((t_cc, bytes([0xB4, int(ctrl) & 0x7F, int(val) & 0x7F])))
+        for t_idx, extra in enumerate(patterns.get("extra_tracks", [])):
+            tname = str(extra["name"])
+            ch = int(extra.get("channel", extra_channels[t_idx % len(extra_channels)]))
+            if ch == 9:
+                ch = 10
+            tracks[tname].append((t_cc, bytes([0xB0 | ch, int(ctrl) & 0x7F, int(val) & 0x7F])))
+
     track_order = [name for name, evs in tracks.items() if _has_notes(evs)]
     encoded_tracks = [
         _encode_midi_track(

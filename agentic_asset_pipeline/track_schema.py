@@ -327,6 +327,24 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
                     vel_val = ev[4]
                     if isinstance(vel_val, bool) or not isinstance(vel_val, int) or not 1 <= vel_val <= 127:
                         raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][4] must be velocity 1..127")
+
+    cc_events = patterns.get("cc")
+    if cc_events is not None:
+        if not isinstance(cc_events, list):
+            raise TrackSpecError("patterns.cc must be an array")
+        for index, event in enumerate(cc_events):
+            if not isinstance(event, list) or len(event) != 4:
+                raise TrackSpecError(f"patterns.cc[{index}] must be [bar, beat, controller, value]")
+            cb, cbt, ctrl, val = event
+            if isinstance(cb, bool) or not isinstance(cb, int) or not 0 <= cb < bars:
+                raise TrackSpecError(f"patterns.cc[{index}][0] must select an existing bar")
+            cbt_val = _expect_number(cbt, f"patterns.cc[{index}][1]", minimum=0.0)
+            if cbt_val >= beats_per_bar:
+                raise TrackSpecError(f"patterns.cc[{index}][1] must be < {beats_per_bar}")
+            if isinstance(ctrl, bool) or not isinstance(ctrl, int) or not 0 <= ctrl <= 127:
+                raise TrackSpecError(f"patterns.cc[{index}][2] must be MIDI CC 0..127")
+            if isinstance(val, bool) or not isinstance(val, int) or not 0 <= val <= 127:
+                raise TrackSpecError(f"patterns.cc[{index}][3] must be CC value 0..127")
     if "harmony" in spec:
         from .harmony import HarmonyPolicyError, enforce_harmony_policy
 

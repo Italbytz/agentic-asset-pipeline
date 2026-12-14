@@ -2162,6 +2162,60 @@ class TestGodotAssetPipeline(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "mocked_fluidsynth"):
                     midi_master.master_midi(str(spec_p), str(tmp_p / "out"))
 
+    def test_expressive_modulation_glide_and_sustain_cc64(self) -> None:
+        rng = np.random.default_rng(7)
+        sr = 44100
+        # 1. PWM + Vibrato + Glide + Velocity-to-Cutoff
+        lo_vel = dsp_mastering.synth_analog_lead(
+            440.0, 0.35, sr, rng,
+            start_freq=220.0, glide_s=0.08,
+            vibrato_rate_hz=5.5, vibrato_cents=18.0, vibrato_delay_s=0.05,
+            pwm_rate_hz=3.0, pwm_depth=0.2,
+            cutoff_hz=1200.0, filter_env_hz=2000.0,
+            velocity=0.35, vel_to_cutoff=0.8,
+        )
+        hi_vel = dsp_mastering.synth_analog_lead(
+            440.0, 0.35, sr, rng,
+            start_freq=220.0, glide_s=0.08,
+            vibrato_rate_hz=5.5, vibrato_cents=18.0, vibrato_delay_s=0.05,
+            pwm_rate_hz=3.0, pwm_depth=0.2,
+            cutoff_hz=1200.0, filter_env_hz=2000.0,
+            velocity=1.1, vel_to_cutoff=0.8,
+        )
+        self.assertTrue(np.all(np.isfinite(lo_vel)) and np.all(np.isfinite(hi_vel)))
+        self.assertGreater(
+            instrument_probe._spectral_centroid_hz(hi_vel[0], sr),
+            instrument_probe._spectral_centroid_hz(lo_vel[0], sr),
+        )
+
+        # 2. CC 64 Sustain Pedal extends short note in Pure Python + exports MIDI CC 64
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            spec = {
+                "meta": {"title": "Sustain Test", "bpm": 120, "bars": 2},
+                "instruments": {
+                    "drums": {"style": "none"},
+                    "bass": {"synth": "none"},
+                    "pad": {"synth": "none"},
+                    "arp": {"synth": "pluck", "gain": 0.0},
+                    "lead": {"synth": "analog_lead", "gain": 0.7, "glide_s": 0.05, "pwm_rate_hz": 2.5, "pwm_depth": 0.15},
+                },
+                "patterns": {
+                    "chords": [[[60, 64, 67], 48, 0, 2]],
+                    "lead": [[0, 0.0, 60, 0.25]],
+                    "cc": [[0, 0.0, 64, 127], [1, 0.0, 64, 0]],
+                },
+            }
+            spec_p = tmp_p / "sus.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
+            mid_p = track_spec.export_track_midi(spec_p, tmp_p / "out" / "sus.mid")
+            self.assertIn(b"\xB4\x40\x7F", Path(mid_p).read_bytes())
+            sr_r, rendered = instrument_probe.read_wav_stereo(res["wav"])
+            # Beat 2..3 (1.0s..1.5s) would be silent without CC 64 sustain
+            tail_rms = float(np.sqrt(np.mean(rendered[:, int(1.0 * sr_r) : int(1.5 * sr_r)] ** 2)))
+            self.assertGreater(tail_rms, 0.01)
+
 
 if __name__ == "__main__":
     unittest.main()
