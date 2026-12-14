@@ -2100,6 +2100,68 @@ class TestGodotAssetPipeline(unittest.TestCase):
             _, rendered = instrument_probe.read_wav_stereo(res["wav"])
             self.assertGreater(float(np.max(np.abs(rendered))), 0.05)
 
+    def test_time_signature_and_extra_tracks_render_and_midi(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            spec = {
+                "meta": {"title": "Waltz Test", "bpm": 120, "bars": 4, "time_signature": [3, 4], "loop": True},
+                "instruments": {
+                    "drums": {"style": "none"},
+                    "bass": {"synth": "none"},
+                    "pad": {"synth": "none"},
+                    "arp": {"synth": "pluck", "gain": 0.0},
+                    "lead": {"synth": "analog_lead", "gain": 0.6},
+                },
+                "patterns": {
+                    "chords": [[[60, 64, 67], 48, 0, 4]],
+                    "lead": [[0, 0.0, 60, 1.0], [1, 2.0, 64, 1.0]],
+                    "extra_tracks": [
+                        {
+                            "name": "strings_counter",
+                            "gm_program": 48,
+                            "gain": 0.45,
+                            "pan": -0.25,
+                            "notes": [[0, 0.0, 67, 2.5, 90], [2, 1.5, 72, 1.5, 96]],
+                        }
+                    ],
+                },
+            }
+            spec_p = tmp_p / "waltz.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
+            mid_p = track_spec.export_track_midi(spec_p, tmp_p / "out" / "waltz.mid")
+            # 4 bars of 3/4 at 120 BPM = 12 beats = 6.0 s
+            sr, rendered = instrument_probe.read_wav_stereo(res["wav"])
+            self.assertAlmostEqual(rendered.shape[1] / sr, 6.0, places=3)
+            mid_bytes = Path(mid_p).read_bytes()
+            # MIDI Time Signature meta event FF 58 04 03 02 (3/4) and extra track name
+            self.assertIn(b"\xFF\x58\x04\x03\x02", mid_bytes)
+            self.assertIn(b"strings_counter", mid_bytes)
+
+    def test_midi_master_accepts_track_json_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            spec = {
+                "meta": {"title": "MM JSON", "bpm": 120, "bars": 2},
+                "instruments": {
+                    "drums": {"style": "none"},
+                    "bass": {"synth": "none"},
+                    "pad": {"synth": "none"},
+                    "arp": {"synth": "pluck", "gain": 0.0},
+                    "lead": {"synth": "analog_lead", "gain": 0.6},
+                },
+                "patterns": {
+                    "chords": [[[60, 64, 67], 48, 0, 2]],
+                    "lead": [[0, 0.0, 60, 1.0]],
+                },
+            }
+            spec_p = tmp_p / "mm_test.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            # Mock find_soundfont / require_executable after .track.json -> .mid export
+            with unittest.mock.patch.object(midi_master, "require_executable", side_effect=RuntimeError("mocked_fluidsynth")):
+                with self.assertRaisesRegex(RuntimeError, "mocked_fluidsynth"):
+                    midi_master.master_midi(str(spec_p), str(tmp_p / "out"))
+
 
 if __name__ == "__main__":
     unittest.main()

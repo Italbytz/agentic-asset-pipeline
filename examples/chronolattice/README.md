@@ -33,11 +33,7 @@
 ## Files
 
 - `chronolattice.ogg`: ready-to-use compressed master
-- `chronolattice.mid`: GM-safe multi-track MIDI
-- `chronolattice_logic.mid`: Logic-oriented per-drum-kit MIDI
-- `chronolattice_timeline.json`: 60 fps band data plus section, lead, kick and FX markers
-- [`../../tracks/chronolattice.track.json`](../../tracks/chronolattice.track.json): reproducible source
-- [`../../tracks/chronolattice.logic.md`](../../tracks/chronolattice.logic.md): verified patch mapping
+- [`../../tracks/chronolattice.track.json`](../../tracks/chronolattice.track.json): reproducible source (generate `.mid`, `_logic.mid`, and `.logic.md` on demand via `render-track ... --midi --logic-midi` / `logic-patches`)
 
 ## Reproduction
 

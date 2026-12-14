@@ -50,6 +50,23 @@ def _expect_number(value: Any, path: str, *, minimum: float | None = None) -> fl
     return result
 
 
+def parse_time_signature(meta: dict[str, Any]) -> tuple[int, int, float]:
+    """Return ``(numerator, denominator, quarter_beats_per_bar)`` from ``meta.time_signature``."""
+    ts = meta.get("time_signature", [4, 4])
+    if (
+        not isinstance(ts, list)
+        or len(ts) != 2
+        or isinstance(ts[0], bool)
+        or isinstance(ts[1], bool)
+        or not isinstance(ts[0], int)
+        or not isinstance(ts[1], int)
+        or ts[0] < 1
+        or ts[1] not in (1, 2, 4, 8, 16)
+    ):
+        raise TrackSpecError("meta.time_signature must be [numerator, denominator] with denominator in {1,2,4,8,16}")
+    return ts[0], ts[1], float(ts[0]) * (4.0 / float(ts[1]))
+
+
 def parse_bars_range(spec_str: str, total_bars: int | None = None) -> tuple[int, int]:
     """Parse a half-open ``start-end`` bar range string (e.g. ``8-16``)."""
     raw = spec_str.strip()
@@ -77,6 +94,7 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
         raise TrackSpecError("patterns must be an object")
 
     _expect_number(meta.get("bpm"), "meta.bpm", minimum=0.01)
+    _, _, beats_per_bar = parse_time_signature(meta)
     bars_value = meta.get("bars")
     if isinstance(bars_value, bool) or not isinstance(bars_value, int) or bars_value <= 0:
         raise TrackSpecError("meta.bars must be a positive integer")
@@ -193,8 +211,8 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
             if isinstance(bar_value, bool) or not isinstance(bar_value, int) or not 0 <= bar_value < bars:
                 raise TrackSpecError(f"patterns.rhythm[{index}][0] must select an existing bar")
             _expect_number(event[1], f"patterns.rhythm[{index}][1]", minimum=0.0)
-            if event[1] >= 4.0:
-                raise TrackSpecError(f"patterns.rhythm[{index}][1] must be < 4")
+            if event[1] >= beats_per_bar:
+                raise TrackSpecError(f"patterns.rhythm[{index}][1] must be < {beats_per_bar}")
             if event[2] not in RHYTHM_VOICES:
                 raise TrackSpecError(
                     f"patterns.rhythm[{index}][2] must be one of {sorted(RHYTHM_VOICES)}, got {event[2]!r}"
@@ -223,8 +241,8 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(bar_value, bool) or not isinstance(bar_value, int) or not 0 <= bar_value < bars:
                     raise TrackSpecError(f"patterns.{pattern_key}[{index}][0] must select an existing bar")
             _expect_number(event[offset], f"patterns.{pattern_key}[{index}][{offset}]", minimum=0.0)
-            if event[offset] >= 4.0:
-                raise TrackSpecError(f"patterns.{pattern_key}[{index}][{offset}] must be < 4")
+            if event[offset] >= beats_per_bar:
+                raise TrackSpecError(f"patterns.{pattern_key}[{index}][{offset}] must be < {beats_per_bar}")
             if isinstance(event[offset + 1], bool) or not isinstance(event[offset + 1], int):
                 raise TrackSpecError(
                     f"patterns.{pattern_key}[{index}][{offset + 1}] must be a semitone offset"
@@ -268,11 +286,47 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
         if isinstance(bar, bool) or not isinstance(bar, int) or not 0 <= bar < bars:
             raise TrackSpecError(f"patterns.lead[{index}][0] must select an existing bar")
         beat_value = _expect_number(beat, f"patterns.lead[{index}][1]", minimum=0.0)
-        if beat_value >= 4.0:
-            raise TrackSpecError(f"patterns.lead[{index}][1] must be < 4")
+        if beat_value >= beats_per_bar:
+            raise TrackSpecError(f"patterns.lead[{index}][1] must be < {beats_per_bar}")
         if isinstance(note, bool) or not isinstance(note, int) or not 0 <= note <= 127:
             raise TrackSpecError(f"patterns.lead[{index}][2] must be a MIDI note from 0 to 127")
         _expect_number(duration, f"patterns.lead[{index}][3]", minimum=0.01)
+
+    extra_tracks = patterns.get("extra_tracks")
+    if extra_tracks is not None:
+        if not isinstance(extra_tracks, list):
+            raise TrackSpecError("patterns.extra_tracks must be an array")
+        for t_idx, tr in enumerate(extra_tracks):
+            if not isinstance(tr, dict):
+                raise TrackSpecError(f"patterns.extra_tracks[{t_idx}] must be an object")
+            if not isinstance(tr.get("name"), str) or not tr["name"].strip():
+                raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].name must be a non-empty string")
+            gm_prog = tr.get("gm_program", 80)
+            if isinstance(gm_prog, bool) or not isinstance(gm_prog, int) or not 0 <= gm_prog <= 127:
+                raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].gm_program must be 0..127")
+            if "gain" in tr:
+                _expect_number(tr["gain"], f"patterns.extra_tracks[{t_idx}].gain", minimum=0.0)
+            tr_notes = tr.get("notes", [])
+            if not isinstance(tr_notes, list):
+                raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].notes must be an array")
+            for n_idx, ev in enumerate(tr_notes):
+                if not isinstance(ev, list) or len(ev) not in (4, 5):
+                    raise TrackSpecError(
+                        f"patterns.extra_tracks[{t_idx}].notes[{n_idx}] must be [bar, beat, note, durationBeats] or [bar, beat, note, durationBeats, velocity]"
+                    )
+                eb, ebt, en, ed = ev[:4]
+                if isinstance(eb, bool) or not isinstance(eb, int) or not 0 <= eb < bars:
+                    raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][0] must select an existing bar")
+                ebt_val = _expect_number(ebt, f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][1]", minimum=0.0)
+                if ebt_val >= beats_per_bar:
+                    raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][1] must be < {beats_per_bar}")
+                if isinstance(en, bool) or not isinstance(en, int) or not 0 <= en <= 127:
+                    raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][2] must be a MIDI note 0..127")
+                _expect_number(ed, f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][3]", minimum=0.01)
+                if len(ev) == 5:
+                    vel_val = ev[4]
+                    if isinstance(vel_val, bool) or not isinstance(vel_val, int) or not 1 <= vel_val <= 127:
+                        raise TrackSpecError(f"patterns.extra_tracks[{t_idx}].notes[{n_idx}][4] must be velocity 1..127")
     if "harmony" in spec:
         from .harmony import HarmonyPolicyError, enforce_harmony_policy
 

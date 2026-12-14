@@ -17,15 +17,25 @@ from .track_schema import (
     _pattern_for_bar,
     _resolve_synth,
     _section_for_bar,
+    parse_time_signature,
     validate_track_spec,
 )
 
 
-def _encode_midi_track(name: str, evs: list[tuple[int, bytes]], tempo_us: int | None = None) -> bytes:
+def _encode_midi_track(
+    name: str,
+    evs: list[tuple[int, bytes]],
+    tempo_us: int | None = None,
+    time_signature: tuple[int, int] | None = None,
+) -> bytes:
     """Encode a single Format-1 MIDI track with track name and sorted (tick, msg) events."""
     trk = bytearray()
     name_bytes = name.encode("ascii", errors="replace")
     trk.extend(b"\x00\xFF\x03" + midi_master._encode_vlq(len(name_bytes)) + name_bytes)
+    if time_signature is not None:
+        ts_num, ts_den = time_signature
+        den_pow = int(round(np.log2(ts_den)))
+        trk.extend(b"\x00\xFF\x58\x04" + bytes([ts_num & 0xFF, den_pow & 0xFF, 24, 8]))
     if tempo_us is not None:
         trk.extend(b"\x00\xFF\x51\x03" + tempo_us.to_bytes(3, "big"))
     last_tick = 0
@@ -56,8 +66,9 @@ def export_track_midi(
     meta = spec["meta"]
     bpm = float(meta["bpm"])
     bars = int(meta["bars"])
+    ts_num, ts_den, beats_per_bar = parse_time_signature(meta)
     tpqn = 480
-    bar_ticks = tpqn * 4
+    bar_ticks = int(round(tpqn * beats_per_bar))
     tempo_us = int(round(60_000_000.0 / bpm))
 
     inst = spec.get("instruments", {})
@@ -318,7 +329,7 @@ def export_track_midi(
                         )
                 else:
                     seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [chord_notes[-1] + 12]
-                    n_steps = int(round(4.0 / arp_step_beats))
+                    n_steps = max(1, int(round(beats_per_bar / arp_step_beats)))
                     step_t = int(round(arp_step_beats * tpqn))
                     for k in range(n_steps):
                         vel = int(round((92 if k % 4 == 0 else 68) * min(1.0, cur_arp_g)))
@@ -330,7 +341,7 @@ def export_track_midi(
         cur_lead_synth = _resolve_synth(sec_l, "lead", lead_synth)
         if cur_lead_synth == "none":
             continue
-        tl = int(round((float(bar_i) * 4.0 + float(bt_in_bar)) * tpqn))
+        tl = int(round((float(bar_i) * beats_per_bar + float(bt_in_bar)) * tpqn))
         dl = int(round(float(dur_b) * tpqn)) - 20
         if int(bar_i) != last_lead_bar:
             add_program("lead", 4, int(bar_i) * bar_ticks, program_tables["lead"].get(cur_lead_synth, 80), programs)
@@ -344,12 +355,32 @@ def export_track_midi(
             max(1, int(round(106 * min(1.0, float(sec_l.get("lead_gain", 1.0)))))),
         )
 
+    extra_channels = [c for c in range(6, 16) if c != 9]
+    for t_idx, extra in enumerate(patterns.get("extra_tracks", [])):
+        tname = str(extra["name"])
+        ch = int(extra.get("channel", extra_channels[t_idx % len(extra_channels)]))
+        if ch == 9:
+            ch = 10
+        gm_prog = int(extra.get("gm_program", 80))
+        tracks.setdefault(tname, [(0, bytes([0xC0 | ch, gm_prog & 0x7F]))])
+        for ev in extra.get("notes", []):
+            eb, ebt, en, ed = ev[:4]
+            vel = int(ev[4]) if len(ev) == 5 else 92
+            t_ev = int(round((float(eb) * beats_per_bar + float(ebt)) * tpqn))
+            d_ev = max(10, int(round(float(ed) * tpqn)) - 10)
+            add_note(tname, ch, t_ev, d_ev, int(en), max(1, min(127, vel)))
+
     def _has_notes(evs: list[tuple[int, bytes]]) -> bool:
         return any((msg[0] & 0xF0) == 0x90 for _, msg in evs)
 
     track_order = [name for name, evs in tracks.items() if _has_notes(evs)]
     encoded_tracks = [
-        _encode_midi_track(name, tracks[name], tempo_us=tempo_us if idx == 0 else None)
+        _encode_midi_track(
+            name,
+            tracks[name],
+            tempo_us=tempo_us if idx == 0 else None,
+            time_signature=(ts_num, ts_den) if idx == 0 else None,
+        )
         for idx, name in enumerate(track_order)
     ]
     out_path = Path(out_mid)

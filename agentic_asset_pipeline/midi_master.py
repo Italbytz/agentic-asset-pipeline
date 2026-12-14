@@ -229,6 +229,23 @@ def _split_conflicting_tracks(evs: list[dict]) -> list[list[dict]]:
 
 
 def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2x: bool = True) -> dict:
+    if str(mid_path).lower().endswith(".json"):
+        from .track_midi import export_track_midi
+
+        with tempfile.TemporaryDirectory() as tmp_mid_dir:
+            base = os.path.basename(mid_path)
+            if base.lower().endswith(".track.json"):
+                base = base[: -len(".track.json")]
+            else:
+                base = os.path.splitext(base)[0]
+            exported = export_track_midi(
+                mid_path,
+                os.path.join(tmp_mid_dir, f"{base}.mid"),
+                split_drums=True,
+                per_track_drum_kits=False,
+            )
+            return master_midi(str(exported), out_dir, sf2_path=sf2_path, loop_2x=loop_2x)
+
     fluidsynth_bin = require_executable("fluidsynth", "rendering MIDI stems")
     sf2 = sf2_path or find_soundfont()
     if not sf2:
@@ -454,7 +471,7 @@ def split_midi_for_logic(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render & master a MIDI file using SoundFont stems + NumPy DSP.")
-    parser.add_argument("midi", help="Path to input .mid file")
+    parser.add_argument("midi", help="Path to input .mid or .track.json file")
     parser.add_argument("--out-dir", default=".")
     parser.add_argument("--sf2", default=None, help="Optional explicit .sf2/.dls SoundFont path")
     parser.add_argument("--no-loop", action="store_true", help="Disable 2x-loop-trick slicing")

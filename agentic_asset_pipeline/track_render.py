@@ -21,6 +21,7 @@ from .track_schema import (
     _resolve_synth,
     _section_for_bar,
     parse_bars_range,
+    parse_time_signature,
     validate_track_spec,
 )
 
@@ -91,6 +92,7 @@ def _build_drums(
     end_bar: int | None = None,
     humanize_cfg: dict[str, Any] | None = None,
     drums_cfg: dict[str, Any] | None = None,
+    beats_per_bar: float = 4.0,
 ) -> tuple[list[float], list[float]]:
     """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times).
 
@@ -175,7 +177,7 @@ def _build_drums(
     for bar in range(max(0, start_bar), stop_bar):
         sec = _section_for_bar(bar, sections, {"drums": default_style, "drum_swing": swing_default})
         style = sec.get("drums", default_style)
-        bar_rel = bar * 4.0 * beat_sec
+        bar_rel = bar * beats_per_bar * beat_sec
         for ev_idx, (voice, beat, gain, pan) in enumerate(_drum_events_for_bar(
             bar,
             style,
@@ -383,7 +385,8 @@ def render_track_with_stems(
         reps = 2 if (is_loop and not dry_preview) else 1
 
     beat_sec = 60.0 / bpm
-    bar_dur = 4.0 * beat_sec
+    _, _, beats_per_bar = parse_time_signature(meta)
+    bar_dur = beats_per_bar * beat_sec
     loop_dur = bars * bar_dur
     n_loop = int(round(loop_dur * sr))
     render_dur = (render_end_bar - render_start_bar) * bar_dur
@@ -474,6 +477,7 @@ def render_track_with_stems(
             end_bar=render_end_bar,
             humanize_cfg=drums_hum,
             drums_cfg=drums_cfg,
+            beats_per_bar=beats_per_bar,
         )
         kick_times_all.extend(k_all)
         if rep == reps - 1:
@@ -734,7 +738,7 @@ def render_track_with_stems(
                         seq = [chord_notes[i % len(chord_notes)] for i in range(len(chord_notes))] + [
                             chord_notes[-1] + 12
                         ]
-                        n_steps = int(round(4.0 / arp_step_beats))
+                        n_steps = max(1, int(round(beats_per_bar / arp_step_beats)))
                         arp_events = [
                             [
                                 round(k * arp_step_beats, 4),
@@ -800,7 +804,7 @@ def render_track_with_stems(
                 cur_lead_synth = _resolve_synth(sec_l, "lead", lead_synth)
                 if cur_lead_synth == "none":
                     continue
-                lt_rel = (float(bar_i) * 4.0 + float(bt_in_bar)) * beat_sec
+                lt_rel = (float(bar_i) * beats_per_bar + float(bt_in_bar)) * beat_sec
                 lt_abs = rep_off + lt_rel
                 f = dsp.midi_hz(float(midi_note))
                 dur_s = float(dur_b) * beat_sec
@@ -905,6 +909,44 @@ def render_track_with_stems(
                     lead_events.append(
                         {"t": round(lt_rel - req_start * bar_dur, 4), "note": int(midi_note), "dur": round(dur_s, 4)}
                     )
+
+        for t_idx, extra in enumerate(patterns.get("extra_tracks", [])):
+            extra_gain = float(extra.get("gain", 0.5))
+            extra_pan = float(np.clip(extra.get("pan", 0.0), -1.0, 1.0))
+            for ev in extra.get("notes", []):
+                eb, ebt, en, ed = ev[:4]
+                vel = int(ev[4]) if len(ev) == 5 else 92
+                bar_int = int(eb)
+                if not (render_start_bar <= bar_int < render_end_bar):
+                    continue
+                et_abs = rep_off + (float(eb) * beats_per_bar + float(ebt)) * beat_sec
+                f = dsp.midi_hz(float(en))
+                dur_s = float(ed) * beat_sec
+                if dry_preview:
+                    sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
+                else:
+                    sig = dsp.synth_analog_lead(
+                        f,
+                        dur_s,
+                        sr,
+                        rng,
+                        voices=2,
+                        detune_cents=10.0,
+                        pulse_mix=0.35,
+                        cutoff_hz=2600.0,
+                        amp_attack_s=0.015,
+                        amp_decay_s=0.25,
+                        amp_sustain=0.65,
+                        amp_release_s=0.14,
+                    )
+                dsp.place_stereo(
+                    lead,
+                    sig,
+                    max(0.0, et_abs),
+                    sr,
+                    gain=extra_gain * (vel / 127.0),
+                    pan=extra_pan,
+                )
 
     if not dry_preview:
         dsp_rng = np.random.default_rng(seed)

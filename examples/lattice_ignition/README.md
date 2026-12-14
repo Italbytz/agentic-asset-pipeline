@@ -155,12 +155,7 @@ construction and `harmony-check --strict` exits 0.
 
 - `01_numpy_dsp.ogg`: pillar-1 master (declarative spec → `render-track`)
 - `02_midi_master_fluidsynth.ogg`: pillar 2 — same MIDI through FluidSynth + NumPy DSP
-- `lattice_ignition.mid`: GM-safe Format-1 multi-track MIDI (lead on GM program 62)
-- `lattice_ignition_logic.mid`: Logic-oriented MIDI with per-track drum kits
-- `lattice_ignition_timeline.json`: 60 fps bands, sections, chords, FX, automation, provenance
-- [`../../tracks/lattice_ignition.track.json`](../../tracks/lattice_ignition.track.json): reproducible source
-- [`../../tracks/lattice_ignition.logic.md`](../../tracks/lattice_ignition.logic.md): verified patch mapping —
-  the `lead` track resolves to `Synthesizer -> Brass -> The Final Lead`
+- [`../../tracks/lattice_ignition.track.json`](../../tracks/lattice_ignition.track.json): reproducible source (generate `.mid`, `_logic.mid`, and `.logic.md` on demand via `render-track ... --midi --logic-midi` / `logic-patches`; the `lead` track resolves to `Synthesizer -> Brass -> The Final Lead`)
 
 ## Reproduction
 
