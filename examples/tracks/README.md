@@ -44,18 +44,18 @@ Derived from public-domain and Creative Commons scores of the [Mutopia Project](
 | Preview (`.ogg`) | Single Source of Truth | Workflow | License |
 |---|---|---|---|
 | `bach_bwv1068_air.ogg` | [`bach_bwv1068_air.track.json`](../../tracks/bach_bwv1068_air.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `bach_bwv565_toccata.ogg` | [`bach_bwv565_toccata.track.json`](../../tracks/bach_bwv565_toccata.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bach_bwv565_toccata.ogg` | [`bach_bwv565_toccata.track.json`](../../tracks/bach_bwv565_toccata.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `bach_bwv772_invention01.ogg` | [`bach_bwv772_invention01.track.json`](../../tracks/bach_bwv772_invention01.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | CC BY-SA 3.0 |
-| `bach_bwv784_invention13.ogg` | [`bach_bwv784_invention13.track.json`](../../tracks/bach_bwv784_invention13.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `bach_bwv847_prelude.ogg` | [`bach_bwv847_prelude.track.json`](../../tracks/bach_bwv847_prelude.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bach_bwv784_invention13.ogg` | [`bach_bwv784_invention13.track.json`](../../tracks/bach_bwv784_invention13.track.json) | `render-track` (Pure Python DSP) | Public Domain |
+| `bach_bwv847_prelude.ogg` | [`bach_bwv847_prelude.track.json`](../../tracks/bach_bwv847_prelude.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `bach_bwvanh114_menuet.ogg` | [`bach_bwvanh114_menuet.track.json`](../../tracks/bach_bwvanh114_menuet.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `beethoven_ode_to_joy.ogg` | [`beethoven_ode_to_joy.track.json`](../../tracks/beethoven_ode_to_joy.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `beethoven_op67_sym5.ogg` | [`beethoven_op67_sym5.track.json`](../../tracks/beethoven_op67_sym5.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `bizet_carmen_torero.ogg` | [`bizet_carmen_torero.track.json`](../../tracks/bizet_carmen_torero.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `grieg_op46_mountain_king.ogg` | [`grieg_op46_mountain_king.track.json`](../../tracks/grieg_op46_mountain_king.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `mozart_kv525_nachtmusik.ogg` | [`mozart_kv525_nachtmusik.track.json`](../../tracks/mozart_kv525_nachtmusik.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `beethoven_ode_to_joy.ogg` | [`beethoven_ode_to_joy.track.json`](../../tracks/beethoven_ode_to_joy.track.json) | `render-track` (Pure Python DSP) | Public Domain |
+| `beethoven_op67_sym5.ogg` | [`beethoven_op67_sym5.track.json`](../../tracks/beethoven_op67_sym5.track.json) | `render-track` (Pure Python DSP) | Public Domain |
+| `bizet_carmen_torero.ogg` | [`bizet_carmen_torero.track.json`](../../tracks/bizet_carmen_torero.track.json) | `render-track` (Pure Python DSP) | Public Domain |
+| `grieg_op46_mountain_king.ogg` | [`grieg_op46_mountain_king.track.json`](../../tracks/grieg_op46_mountain_king.track.json) | `render-track` (Pure Python DSP) | Public Domain |
+| `mozart_kv525_nachtmusik.ogg` | [`mozart_kv525_nachtmusik.track.json`](../../tracks/mozart_kv525_nachtmusik.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `mussorgsky_bald_mountain.ogg` | [`mussorgsky_bald_mountain.track.json`](../../tracks/mussorgsky_bald_mountain.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
-| `mussorgsky_bald_mountain_drums.ogg` | [`mussorgsky_bald_mountain_drums.track.json`](../../tracks/mussorgsky_bald_mountain_drums.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `mussorgsky_bald_mountain_drums.ogg` | [`mussorgsky_bald_mountain_drums.track.json`](../../tracks/mussorgsky_bald_mountain_drums.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `saint_saens_op40_danse_macabre.ogg` | [`saint_saens_op40_danse_macabre.track.json`](../../tracks/saint_saens_op40_danse_macabre.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | MIT / Public Domain |
 | `satie_gymnopedie_1.ogg` | [`satie_gymnopedie_1.track.json`](../../tracks/satie_gymnopedie_1.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
 | `tchaikovsky_danse_napolitaine.ogg` | [`tchaikovsky_danse_napolitaine.track.json`](../../tracks/tchaikovsky_danse_napolitaine.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |

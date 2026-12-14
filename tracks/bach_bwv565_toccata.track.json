@@ -1523,7 +1523,7 @@
       {
         "name": "ch01_gm081",
         "gm_program": 81,
-        "gain": 0.45,
+        "gain": 0.56,
         "pan": 0.0,
         "notes": [
           [
@@ -2856,12 +2856,21 @@
             0.25,
             90
           ]
-        ]
+        ],
+        "synth": "analog_lead",
+        "voices": 3,
+        "detune_cents": 18.0,
+        "pulse_mix": 0.3,
+        "cutoff_hz": 3400.0,
+        "amp_attack_s": 0.01,
+        "amp_decay_s": 0.16,
+        "amp_sustain": 0.72,
+        "amp_release_s": 0.12
       },
       {
         "name": "ch02_gm019",
         "gm_program": 19,
-        "gain": 0.45,
+        "gain": 0.48,
         "pan": -0.18,
         "notes": [
           [
@@ -4250,12 +4259,21 @@
             0.5,
             90
           ]
-        ]
+        ],
+        "synth": "analog_lead",
+        "voices": 3,
+        "detune_cents": 8.0,
+        "pulse_mix": 0.65,
+        "cutoff_hz": 2800.0,
+        "amp_attack_s": 0.01,
+        "amp_decay_s": 0.12,
+        "amp_sustain": 0.8,
+        "amp_release_s": 0.1
       },
       {
         "name": "ch03_gm038",
         "gm_program": 38,
-        "gain": 0.45,
+        "gain": 0.62,
         "pan": 0.18,
         "notes": [
           [
@@ -5154,7 +5172,16 @@
             0.4531,
             78
           ]
-        ]
+        ],
+        "synth": "analog_lead",
+        "voices": 2,
+        "detune_cents": 16.0,
+        "pulse_mix": 0.3,
+        "cutoff_hz": 950.0,
+        "amp_attack_s": 0.008,
+        "amp_decay_s": 0.16,
+        "amp_sustain": 0.42,
+        "amp_release_s": 0.08
       }
     ]
   },
@@ -5163,7 +5190,7 @@
     "sidechain_release": 11.0,
     "reverb_mix": 0.28,
     "delay_mix": 0.08,
-    "drive": 1.05,
-    "peak": 0.78
+    "drive": 1.08,
+    "peak": 0.76
   }
 }
