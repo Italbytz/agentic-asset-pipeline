@@ -1,0 +1,61 @@
+# Rendered Track Examples (`examples/tracks/`)
+
+This directory contains **one reference `.ogg` render per specification in [`../../tracks/`](../../tracks/)** — representing the best **DAW-free** result achievable directly with `agentic-asset-pipeline` (`render-track` in Pure Python DSP, or `midi-master` with FluidSynth + `GeneralUser-GS.sf2` for classical arrangements).
+
+> **Note on Pro-DAW & Hybrid Workflows:**
+> While these DAW-free renders are ready to ship in games, **even higher-quality results can be achieved with a pro DAW (such as Logic Pro) and a hybrid workflow**:
+> 1. Export DAW-ready MIDI + patch recommendations from any `*.track.json`:
+>    ```bash
+>    render-track ../../tracks/<name>.track.json --out-dir /tmp/out --midi --logic-midi
+>    logic-patches /tmp/out/<name>.mid
+>    ```
+> 2. Assign curated DAW instruments/plugins, bounce stems, and master them consistently with `stem-master`.
+
+---
+
+## Track Catalog & Workflows
+
+### Electronic, Synthwave & Arcade (`render-track` — Pure Python DSP)
+
+| Preview (`.ogg`) | Single Source of Truth | Workflow |
+|---|---|---|
+| `arcade_chiptune_rush.ogg` | [`arcade_chiptune_rush.track.json`](../../tracks/arcade_chiptune_rush.track.json) | `render-track` (Pure Python DSP) |
+| `arcade_cyber_bumper.ogg` | [`arcade_cyber_bumper.track.json`](../../tracks/arcade_cyber_bumper.track.json) | `render-track` (Pure Python DSP) |
+| `arcade_eurobeat.ogg` | [`arcade_eurobeat.track.json`](../../tracks/arcade_eurobeat.track.json) | `render-track` (Pure Python DSP) |
+| `arcade_industrial_techno.ogg` | [`arcade_industrial_techno.track.json`](../../tracks/arcade_industrial_techno.track.json) | `render-track` (Pure Python DSP) |
+| `arcade_outrun_synthwave.ogg` | [`arcade_outrun_synthwave.track.json`](../../tracks/arcade_outrun_synthwave.track.json) | `render-track` (Pure Python DSP) |
+| `arcade_toybox_marimba.ogg` | [`arcade_toybox_marimba.track.json`](../../tracks/arcade_toybox_marimba.track.json) | `render-track` (Pure Python DSP) |
+| `arcade_turbo_dnb.ogg` | [`arcade_turbo_dnb.track.json`](../../tracks/arcade_turbo_dnb.track.json) | `render-track` (Pure Python DSP) |
+| `celestial_horizon.ogg` | [`celestial_horizon.track.json`](../../tracks/celestial_horizon.track.json) | `render-track` (Pure Python DSP) |
+| `chronolattice.ogg` | [`chronolattice.track.json`](../../tracks/chronolattice.track.json) | `render-track` (Pure Python DSP) |
+| `cinquillo_engine.ogg` | [`cinquillo_engine.track.json`](../../tracks/cinquillo_engine.track.json) | `render-track` (Pure Python DSP) |
+| `cyber_boss.ogg` | [`cyber_boss.track.json`](../../tracks/cyber_boss.track.json) | `render-track` (Pure Python DSP) |
+| `lattice_ignition.ogg` | [`lattice_ignition.track.json`](../../tracks/lattice_ignition.track.json) | `render-track` (Pure Python DSP) |
+| `negril_sunset.ogg` | [`negril_sunset.track.json`](../../tracks/negril_sunset.track.json) | `render-track` (Pure Python DSP) |
+| `orbital_canticle.ogg` | [`orbital_canticle.track.json`](../../tracks/orbital_canticle.track.json) | `render-track` (Pure Python DSP) |
+| `orbital_pulse.ogg` | [`orbital_pulse.track.json`](../../tracks/orbital_pulse.track.json) | `render-track` (Pure Python DSP) |
+| `outrun_horizon.ogg` | [`outrun_horizon.track.json`](../../tracks/outrun_horizon.track.json) | `render-track` (Pure Python DSP) |
+| `solstice_vector.ogg` | [`solstice_vector.track.json`](../../tracks/solstice_vector.track.json) | `render-track` (Pure Python DSP) |
+
+### Classical Arrangements (`midi-master` — FluidSynth + `GeneralUser-GS.sf2`)
+
+Derived from public-domain and Creative Commons scores of the [Mutopia Project](https://www.mutopiaproject.org/):
+
+| Preview (`.ogg`) | Single Source of Truth | Workflow | License |
+|---|---|---|---|
+| `bach_bwv1068_air.ogg` | [`bach_bwv1068_air.track.json`](../../tracks/bach_bwv1068_air.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bach_bwv565_toccata.ogg` | [`bach_bwv565_toccata.track.json`](../../tracks/bach_bwv565_toccata.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bach_bwv772_invention01.ogg` | [`bach_bwv772_invention01.track.json`](../../tracks/bach_bwv772_invention01.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | CC BY-SA 3.0 |
+| `bach_bwv784_invention13.ogg` | [`bach_bwv784_invention13.track.json`](../../tracks/bach_bwv784_invention13.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bach_bwv847_prelude.ogg` | [`bach_bwv847_prelude.track.json`](../../tracks/bach_bwv847_prelude.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bach_bwvanh114_menuet.ogg` | [`bach_bwvanh114_menuet.track.json`](../../tracks/bach_bwvanh114_menuet.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `beethoven_ode_to_joy.ogg` | [`beethoven_ode_to_joy.track.json`](../../tracks/beethoven_ode_to_joy.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `beethoven_op67_sym5.ogg` | [`beethoven_op67_sym5.track.json`](../../tracks/beethoven_op67_sym5.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `bizet_carmen_torero.ogg` | [`bizet_carmen_torero.track.json`](../../tracks/bizet_carmen_torero.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `grieg_op46_mountain_king.ogg` | [`grieg_op46_mountain_king.track.json`](../../tracks/grieg_op46_mountain_king.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `mozart_kv525_nachtmusik.ogg` | [`mozart_kv525_nachtmusik.track.json`](../../tracks/mozart_kv525_nachtmusik.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `mussorgsky_bald_mountain.ogg` | [`mussorgsky_bald_mountain.track.json`](../../tracks/mussorgsky_bald_mountain.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `mussorgsky_bald_mountain_drums.ogg` | [`mussorgsky_bald_mountain_drums.track.json`](../../tracks/mussorgsky_bald_mountain_drums.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `saint_saens_op40_danse_macabre.ogg` | [`saint_saens_op40_danse_macabre.track.json`](../../tracks/saint_saens_op40_danse_macabre.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | MIT / Public Domain |
+| `satie_gymnopedie_1.ogg` | [`satie_gymnopedie_1.track.json`](../../tracks/satie_gymnopedie_1.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
+| `tchaikovsky_danse_napolitaine.ogg` | [`tchaikovsky_danse_napolitaine.track.json`](../../tracks/tchaikovsky_danse_napolitaine.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |

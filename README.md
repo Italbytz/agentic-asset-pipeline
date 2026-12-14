@@ -149,16 +149,8 @@ Key environment variables:
 For reproducible FluidSynth output without falling back to low-quality system DLS banks, **`GeneralUser-GS.sf2`** is recommended:
 - Download `GeneralUser-GS.sf2` (~31 MB) and place it at `sf2/GeneralUser-GS.sf2` (gitignored) or set `ARCADE_SF2=/path/to/soundfont.sf2`.
 
-## Audio Comparison
+## Examples (`examples/`)
 
-[`examples/orbital_canticle/`](examples/orbital_canticle/README.md) provides a 1:1 comparison of the same 5-act composition across the recommended workflows (`01_numpy_dsp.ogg`, `04_logic_pro_auto_mapping.ogg`, `05_logic_pro_creator_studio.ogg`).
-
-## Full-Stack Composition Showcases
-
-[`examples/celestial_horizon/`](examples/celestial_horizon/README.md) contains a 77.4-second F#-minor demoscene trance composition showcasing the calibrated preset registry, Euclidean ghost percussion, strict harmony guardrails, and `audio-qa` mastering verification (`-13.43 LUFS`, `-1.069 dBTP`).
-
-[`examples/chronolattice/`](examples/chronolattice/README.md) contains a 106.7-second cinematic electro composition that combines PolyBLEP synthesis, FM, physical modeling, swung breakbeats, per-instrument DSP, synchronization markers, deterministic MIDI export, Logic patch mapping, and mastered Ogg output.
-
-[`examples/lattice_ignition/`](examples/lattice_ignition/README.md) is a compact 30.5-second lead-voice study that answers, with measurements, whether a SoundFont is a hard ceiling. It is not: pillar 4 renders Surge XT offline and `synth_analog_lead` reaches **L1 0.068** of it while keeping stereo width the reference lacks. The study also documents the real blocker - a cents-vs-semitones unit bug that put 40 % of the lead energy below 200 Hz - plus the finding that a peak-normalising master makes lead *level* irrelevant while lead *placement* is not.
-
-[`examples/solstice_vector/`](examples/solstice_vector/README.md) is a 69.7-second 5-act Demoscene Melodic Trance showcase (F minor, 124 BPM) produced through the full closed agentic QA loop (`harmony-check --strict`, `audio-qa arrangement`, `audio-qa masking`, and `audio-qa check --strict`), featuring the log-dB calibrated electronic presets, band-limited drum filters, deterministic humanization, and automated Mid/Side width (`-14.7 LUFS`, `-1.13 dBTP`, `0` register collisions).
+`examples/` is organized into two directories:
+- [`examples/instruments/`](examples/instruments/) — audio previews of the calibrated synth presets and drum kits.
+- [`examples/tracks/`](examples/tracks/README.md) — one DAW-free reference `.ogg` render per specification in [`tracks/`](tracks/), documenting the workflow used (`render-track` in Pure Python DSP or `midi-master` with `GeneralUser-GS.sf2`) and how to go even further with a pro DAW + `stem-master`.
