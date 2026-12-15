@@ -7,6 +7,9 @@ from typing import Any
 import numpy as np
 
 from .events import validate_events
+from .free_tracks import validate_tracks
+from .timebase import parse_tempo_map
+from .transforms import validate_section_keys
 from .presets import resolve_instrument_presets
 from .sequences import SequenceError, chord_segments
 
@@ -100,6 +103,10 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
     if isinstance(bars_value, bool) or not isinstance(bars_value, int) or bars_value <= 0:
         raise TrackSpecError("meta.bars must be a positive integer")
     bars = bars_value
+    try:
+        parse_tempo_map(meta, bars)
+    except ValueError as exc:
+        raise TrackSpecError(str(exc)) from exc
     swing_value = _expect_number(meta.get("swing", 0.0), "meta.swing", minimum=0.0)
     if swing_value > 0.45:
         raise TrackSpecError("meta.swing must be <= 0.45")
@@ -356,6 +363,25 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < bars for v in vals
             ):
                 raise TrackSpecError(f"fx.{key} must be an array of bar indices in [0, {bars})")
+    track_errors = validate_tracks(spec.get("tracks"), bars, beats_per_bar)
+    track_names = {t.get("name") for t in spec.get("tracks") or [] if isinstance(t, dict)}
+    for s_idx, sec in enumerate(sections):
+        overrides = sec.get("tracks") if isinstance(sec, dict) else None
+        if overrides is None:
+            continue
+        if not isinstance(overrides, dict):
+            track_errors.append(f"sections[{s_idx}].tracks must be an object")
+            continue
+        for t_name, t_gain in overrides.items():
+            if t_name not in track_names:
+                track_errors.append(f"sections[{s_idx}].tracks references unknown track '{t_name}'")
+            if isinstance(t_gain, bool) or not isinstance(t_gain, (int, float)) or not 0.0 <= float(t_gain) <= 4.0:
+                track_errors.append(f"sections[{s_idx}].tracks['{t_name}'] must be a gain in [0, 4]")
+    if track_errors:
+        raise TrackSpecError("; ".join(track_errors))
+    key_errors = validate_section_keys(spec)
+    if key_errors:
+        raise TrackSpecError("; ".join(key_errors))
     event_errors = validate_events(fx_spec.get("events"), bars, beats_per_bar)
     if event_errors:
         raise TrackSpecError("; ".join(event_errors))

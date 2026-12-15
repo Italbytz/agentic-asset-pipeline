@@ -138,7 +138,10 @@ def validate_events(events: Any, bars: int, beats_per_bar: float) -> list[str]:
     return errors
 
 
-def _event_time(ev: dict[str, Any], bar_dur: float, beat_sec: float) -> float:
+def _event_time(ev: dict[str, Any], bar_dur: float, beat_sec: float, timebase: Any = None) -> float:
+    if timebase is not None and not timebase.constant:
+        bar = int(ev["bar"])
+        return timebase.bar_start(bar) + timebase.beats(bar, float(ev.get("beat", 0.0)))
     return float(ev["bar"]) * bar_dur + float(ev.get("beat", 0.0)) * beat_sec
 
 
@@ -175,6 +178,7 @@ def render_events(
     start_bar: int = 0,
     end_bar: int | None = None,
     post_buf: np.ndarray | None = None,
+    timebase: Any = None,
 ) -> int:
     """Mix all audible events into `buf` (stereo, shape (2, n)). Returns the number placed.
 
@@ -190,10 +194,11 @@ def render_events(
         bar = int(ev["bar"])
         if bar < start_bar or (end_bar is not None and bar >= end_bar):
             continue
-        dur = float(ev.get("dur_beats", DEFAULT_DUR_BEATS.get(voice, 4.0))) * beat_sec
+        dur_beats = float(ev.get("dur_beats", DEFAULT_DUR_BEATS.get(voice, 4.0)))
+        dur = timebase.beats(bar, dur_beats) if timebase is not None else dur_beats * beat_sec
         rng = np.random.default_rng(int(seed) * 7919 + 104729 * (i + 1))
         sig = _voice_signal(ev, voice, dur, sr, rng)
-        t = _event_time(ev, bar_dur, beat_sec) + time_offset
+        t = _event_time(ev, bar_dur, beat_sec, timebase) + time_offset
         if voice == "swell":
             t -= sig.shape[-1] / sr
         gain = float(ev.get("gain", DEFAULT_GAIN.get(voice, 0.4)))
@@ -203,12 +208,14 @@ def render_events(
     return placed
 
 
-def event_markers(events: list[dict[str, Any]] | None, bar_dur: float, beat_sec: float) -> list[dict[str, Any]]:
+def event_markers(
+    events: list[dict[str, Any]] | None, bar_dur: float, beat_sec: float, timebase: Any = None
+) -> list[dict[str, Any]]:
     """Timeline entries for all events, sorted by time (named events are the engine sync points)."""
     rows: list[dict[str, Any]] = []
     for ev in events or []:
         row: dict[str, Any] = {
-            "time": round(_event_time(ev, bar_dur, beat_sec), 4),
+            "time": round(_event_time(ev, bar_dur, beat_sec, timebase), 4),
             "bar": int(ev["bar"]),
             "beat": float(ev.get("beat", 0.0)),
             "voice": str(ev.get("voice")),

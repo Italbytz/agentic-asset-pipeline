@@ -14,15 +14,16 @@ from . import dsp_mastering as dsp
 from . import sfz_sampler
 from .dependencies import find_executable, require_executable
 from .events import event_markers, render_events
+from .free_tracks import render_voice, section_gain, track_rng
 from .presets import resolve_instrument_presets
 from .sequences import chord_segments, expand_spec
+from .timebase import Timebase, parse_tempo_map
 from .track_schema import (
     _drum_events_for_bar,
     _expect_number,
     _pattern_for_bar,
     _resolve_synth,
     _section_for_bar,
-    parse_bars_range,
     parse_time_signature,
     validate_track_spec,
 )
@@ -95,6 +96,7 @@ def _build_drums(
     humanize_cfg: dict[str, Any] | None = None,
     drums_cfg: dict[str, Any] | None = None,
     beats_per_bar: float = 4.0,
+    timebase: Timebase | None = None,
 ) -> tuple[list[float], list[float]]:
     """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times).
 
@@ -179,7 +181,7 @@ def _build_drums(
     for bar in range(max(0, start_bar), stop_bar):
         sec = _section_for_bar(bar, sections, {"drums": default_style, "drum_swing": swing_default})
         style = sec.get("drums", default_style)
-        bar_rel = bar * beats_per_bar * beat_sec
+        bar_rel = timebase.drum_bar_start(bar) if timebase is not None else bar * beats_per_bar * beat_sec
         for ev_idx, (voice, beat, gain, pan) in enumerate(_drum_events_for_bar(
             bar,
             style,
@@ -189,7 +191,7 @@ def _build_drums(
             final_kick_bars,
         )):
             dt_h, g_h = _humanize_offsets(1, bar, ev_idx, humanize_cfg)
-            event_rel = bar_rel + beat * beat_sec
+            event_rel = bar_rel + (timebase.beats(bar, beat) if timebase is not None else beat * beat_sec)
             event_abs = max(0.0, rep_offset_sec + event_rel + dt_h)
             dsp.place_stereo(drums, voices[voice], event_abs, sr, gain=gain * g_h, pan=pan)
             if voice == "kick":
@@ -199,7 +201,7 @@ def _build_drums(
         for ev_idx, event in enumerate(rhythm_by_bar.get(bar, ())):
             voice, beat, gain, pan = event
             dt_h, g_h = _humanize_offsets(2, bar, ev_idx, humanize_cfg)
-            event_rel = bar_rel + float(beat) * beat_sec
+            event_rel = bar_rel + (timebase.beats(bar, float(beat)) if timebase is not None else float(beat) * beat_sec)
             event_abs = max(0.0, rep_offset_sec + event_rel + dt_h)
             dsp.place_stereo(drums, voices[voice], event_abs, sr, gain=float(gain) * g_h, pan=float(pan))
             if voice == "kick":
@@ -366,7 +368,7 @@ def _automation_array(points: list[Any] | None, n: int, t_norm: np.ndarray, defa
 
 def _stage_drums(ctx: SimpleNamespace) -> None:
     """Drum grooves and `patterns.rhythm` for one repetition; collects kick times for sidechain/timeline."""
-    bar_dur = ctx.bar_dur
+    tb = ctx.tb
     bars = ctx.bars
     beat_sec = ctx.beat_sec
     beats_per_bar = ctx.beats_per_bar
@@ -406,19 +408,21 @@ def _stage_drums(ctx: SimpleNamespace) -> None:
         humanize_cfg=drums_hum,
         drums_cfg=drums_cfg,
         beats_per_bar=beats_per_bar,
+        timebase=tb,
     )
     kick_times_all.extend(k_all)
     if rep == reps - 1:
         kick_times_loop = [
-            round(t - req_start * bar_dur, 4)
+            round(t - tb.bar_start(req_start), 4)
             for t in k_rel
-            if req_start * bar_dur <= t < req_end * bar_dur
+            if tb.bar_start(req_start) <= t < tb.bar_start(req_end)
         ]
     ctx.kick_times_loop = kick_times_loop
 
 
 def _stage_fx(ctx: SimpleNamespace) -> None:
     """Bar-level impacts and risers plus the `fx.events` one-shot layer for one repetition."""
+    tb = ctx.tb
     bar_dur = ctx.bar_dur
     bars = ctx.bars
     beat_sec = ctx.beat_sec
@@ -439,14 +443,14 @@ def _stage_fx(ctx: SimpleNamespace) -> None:
             b_int = int(b)
             if not (render_start_bar <= b_int < render_end_bar):
                 continue
-            dsp.place_stereo(fx, imp, rep_off + b_int * bar_dur, sr, gain=0.8 if b_int >= bars - 4 else 0.55)
+            dsp.place_stereo(fx, imp, rep_off + tb.bar_start(b_int), sr, gain=0.8 if b_int >= bars - 4 else 0.55)
     if not dry_preview and fx_cfg.get("risers"):
         for b in fx_cfg["risers"]:
             b_int = int(b)
             if not (render_start_bar <= b_int < render_end_bar):
                 continue
-            riser = dsp.synth_riser(bar_dur, sr, rng)
-            dsp.place_stereo(fx, riser, rep_off + b_int * bar_dur, sr, gain=0.32)
+            riser = dsp.synth_riser(tb.bar_dur_at(b_int), sr, rng)
+            dsp.place_stereo(fx, riser, rep_off + tb.bar_start(b_int), sr, gain=0.32)
     # One-shot events (fx.events): own RNG per event, so the rest stays bit-identical
     if not dry_preview and fx_cfg.get("events"):
         render_events(
@@ -460,11 +464,13 @@ def _stage_fx(ctx: SimpleNamespace) -> None:
             start_bar=render_start_bar,
             end_bar=render_end_bar,
             post_buf=fx_post,
+            timebase=tb,
         )
 
 
 def _stage_harmony(ctx: SimpleNamespace) -> None:
     """Chord segments: pad voicings, bass line and arpeggio for one repetition."""
+    tb = ctx.tb
     arp = ctx.arp
     arp_cfg = ctx.arp_cfg
     arp_enabled = ctx.arp_enabled
@@ -480,7 +486,6 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
     bass_hum = ctx.bass_hum
     bass_steps = ctx.bass_steps
     bass_synth = ctx.bass_synth
-    beat_sec = ctx.beat_sec
     beats_per_bar = ctx.beats_per_bar
     dry_preview = ctx.dry_preview
     is_loop = ctx.is_loop
@@ -508,8 +513,8 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
         bars_per_chord = bar_last - bar0 + 1
         sec_c = _section_for_bar(bar0, sections, sec_defaults)
         cur_pad_synth = _resolve_synth(sec_c, "pad", pad_synth)
-        c_start = rep_off + bar0 * bar_dur
-        c_dur = bars_per_chord * bar_dur
+        c_start = rep_off + tb.bar_start(bar0)
+        c_dur = bars_per_chord * bar_dur if tb.constant else tb.bar_start(bar0 + bars_per_chord) - tb.bar_start(bar0)
         sec_pad_g = float(sec_c.get("pad_gain", 1.0)) * float(segment.get("gain", 1.0))
 
         if cur_pad_synth != "none" and sec_pad_g > 0.0:
@@ -574,10 +579,10 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                         cur_bar = bar0 + b_idx
                         if not (render_start_bar <= cur_bar < render_end_bar):
                             continue
-                        b_start = c_start + b_idx * bar_dur
+                        b_start = c_start + b_idx * bar_dur if tb.constant else rep_off + tb.bar_start(bar0 + b_idx)
                         for n_i, m in enumerate(chord_notes):
                             sig = sfz_sampler.render_sfz_note(
-                                sfz_spec, int(m), 3.9 * beat_sec, sr, velocity=90, rr_index=cur_bar + n_i
+                                sfz_spec, int(m), tb.beats(cur_bar, 3.9), sr, velocity=90, rr_index=cur_bar + n_i
                             )
                             dsp.place_stereo(pad, sig, b_start, sr, gain=pad_gain * sec_pad_g * 0.45)
             elif cur_pad_synth == "drawbar_organ":
@@ -585,7 +590,7 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                     cur_bar = bar0 + b_idx
                     if not (render_start_bar <= cur_bar < render_end_bar):
                         continue
-                    b_start = c_start + b_idx * bar_dur
+                    b_start = c_start + b_idx * bar_dur if tb.constant else rep_off + tb.bar_start(bar0 + b_idx)
                     drawbars = tuple(float(x) for x in pad_cfg.get("drawbars", (0.7, 0.0, 0.8, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0)))
                     key_click = float(pad_cfg.get("key_click", 0.0))
                     rotary_depth = float(pad_cfg.get("rotary_depth", 0.0))
@@ -598,7 +603,7 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                     for m in chord_notes:
                         org = dsp.synth_drawbar_organ(
                             dsp.midi_hz(m),
-                            3.9 * beat_sec,
+                            tb.beats(cur_bar, 3.9),
                             sr,
                             drawbars=drawbars,
                             chorus_rate=chorus_rate,
@@ -613,11 +618,11 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                         dsp.place_stereo(pad, org, b_start, sr, gain=pad_gain * sec_pad_g * 0.42)
                     if pad_skank:
                         for bt in range(4):
-                            sk_t = b_start + (bt + 0.5) * beat_sec
+                            sk_t = b_start + tb.beats(cur_bar, bt + 0.5)
                             for m in chord_notes:
                                 sk = dsp.synth_drawbar_organ(
                                     dsp.midi_hz(m),
-                                    0.24 * beat_sec,
+                                    tb.beats(cur_bar, 0.24),
                                     sr,
                                     drawbars=drawbars,
                                     chorus_rate=chorus_rate,
@@ -636,18 +641,18 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
             if not (render_start_bar <= cur_bar < render_end_bar):
                 continue
             sec_b = _section_for_bar(cur_bar, sections, sec_defaults)
-            b_start = c_start + b_idx * bar_dur
+            b_start = c_start + b_idx * bar_dur if tb.constant else rep_off + tb.bar_start(bar0 + b_idx)
             cur_bass = sec_b.get("bass", bass_synth)
             cur_bass_g = float(sec_b.get("bass_gain", 1.0))
 
             if cur_bass and cur_bass != "none" and cur_bass_g > 0.0:
                 if cur_bass == "sub_pad":
                     if dry_preview:
-                        sig = _dry_preview_voice(dsp.midi_hz(bass_root), 3.95 * beat_sec, sr, kind="sine")
+                        sig = _dry_preview_voice(dsp.midi_hz(bass_root), tb.beats(cur_bar, 3.95), sr, kind="sine")
                     else:
                         sig = dsp.synth_sub_bass(
                             dsp.midi_hz(bass_root),
-                            3.95 * beat_sec,
+                            tb.beats(cur_bar, 3.95),
                             sr,
                             warmth=0.05,
                             release_s=0.3,
@@ -657,7 +662,7 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                 else:
                     for b_ev_idx, (off_b, semi, dur_b, rel_g) in enumerate(_pattern_for_bar(bass_steps, cur_bar)):
                         f = dsp.midi_hz(bass_root + int(semi))
-                        dur_s = float(dur_b) * beat_sec
+                        dur_s = tb.beats(cur_bar, float(dur_b))
                         if dry_preview:
                             sig = _dry_preview_voice(f, dur_s, sr, kind="sine" if cur_bass == "sub_bass" else "saw")
                         elif cur_bass == "sfz":
@@ -729,7 +734,7 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                         dsp.place_stereo(
                             bass,
                             sig,
-                            max(0.0, b_start + float(off_b) * beat_sec + dt_h),
+                            max(0.0, b_start + tb.beats(cur_bar, float(off_b)) + dt_h),
                             sr,
                             gain=bass_gain * cur_bass_g * float(rel_g) * g_h,
                         )
@@ -755,9 +760,9 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                     ]
                 for k, (off_b, semi, dur_b, rel_g) in enumerate(_pattern_for_bar(arp_events, cur_bar)):
                     dt_h, g_h = _humanize_offsets(4, cur_bar, k, arp_hum)
-                    at = max(0.0, b_start + float(off_b) * beat_sec + dt_h)
+                    at = max(0.0, b_start + tb.beats(cur_bar, float(off_b)) + dt_h)
                     f = dsp.midi_hz(min(chord_notes) + int(semi))
-                    dur_s = float(dur_b) * beat_sec
+                    dur_s = tb.beats(cur_bar, float(dur_b))
                     if dry_preview:
                         sig = _dry_preview_voice(f, dur_s, sr, kind="pulse")
                     elif cur_arp_synth == "karplus_strong":
@@ -803,9 +808,8 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
 
 def _stage_lead(ctx: SimpleNamespace) -> None:
     """Lead melody (`patterns.lead`) for one repetition; records lead events for the timeline."""
+    tb = ctx.tb
     _sustained_dur_beats = ctx._sustained_dur_beats
-    bar_dur = ctx.bar_dur
-    beat_sec = ctx.beat_sec
     beats_per_bar = ctx.beats_per_bar
     dry_preview = ctx.dry_preview
     lead = ctx.lead
@@ -838,11 +842,11 @@ def _stage_lead(ctx: SimpleNamespace) -> None:
             cur_lead_synth = _resolve_synth(sec_l, "lead", lead_synth)
             if cur_lead_synth == "none":
                 continue
-            lt_rel = (float(bar_i) * beats_per_bar + float(bt_in_bar)) * beat_sec
+            lt_rel = tb.note_time(float(bar_i), float(bt_in_bar))
             lt_abs = rep_off + lt_rel
             f = dsp.midi_hz(float(midi_note))
             eff_dur_b = _sustained_dur_beats(float(bar_i) * beats_per_bar + float(bt_in_bar), float(dur_b))
-            dur_s = eff_dur_b * beat_sec
+            dur_s = tb.span(float(bar_i) * beats_per_bar + float(bt_in_bar), eff_dur_b)
             if dry_preview:
                 sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
             elif cur_lead_synth == "sfz":
@@ -952,15 +956,15 @@ def _stage_lead(ctx: SimpleNamespace) -> None:
             )
             if rep == reps - 1 and req_start <= bar_int < req_end:
                 lead_events.append(
-                    {"t": round(lt_rel - req_start * bar_dur, 4), "note": int(midi_note), "dur": round(dur_s, 4)}
+                    {"t": round(lt_rel - tb.bar_start(req_start), 4), "note": int(midi_note), "dur": round(dur_s, 4)}
                 )
     ctx.prev_lead_freq = prev_lead_freq
 
 
 def _stage_extra_tracks(ctx: SimpleNamespace) -> None:
     """Legacy `patterns.extra_tracks` (mixed into the lead bus) for one repetition."""
+    tb = ctx.tb
     _sustained_dur_beats = ctx._sustained_dur_beats
-    beat_sec = ctx.beat_sec
     beats_per_bar = ctx.beats_per_bar
     dry_preview = ctx.dry_preview
     lead = ctx.lead
@@ -981,10 +985,10 @@ def _stage_extra_tracks(ctx: SimpleNamespace) -> None:
             bar_int = int(eb)
             if not (render_start_bar <= bar_int < render_end_bar):
                 continue
-            et_abs = rep_off + (float(eb) * beats_per_bar + float(ebt)) * beat_sec
+            et_abs = rep_off + tb.note_time(float(eb), float(ebt))
             f = dsp.midi_hz(float(en))
             eff_ed = _sustained_dur_beats(float(eb) * beats_per_bar + float(ebt), float(ed))
-            dur_s = eff_ed * beat_sec
+            dur_s = tb.span(float(eb) * beats_per_bar + float(ebt), eff_ed)
             if dry_preview:
                 sig = _dry_preview_voice(f, dur_s * 0.95, sr, kind="saw")
             elif extra_synth == "sfz" and extra_sfz:
@@ -1035,7 +1039,6 @@ def _stage_bus_dsp(ctx: SimpleNamespace) -> None:
     pad = ctx.pad
     pad_cfg = ctx.pad_cfg
     render_origin_sec = ctx.render_origin_sec
-    rep = ctx.rep
     reps = ctx.reps
     seed = ctx.seed
     sr = ctx.sr
@@ -1078,6 +1081,10 @@ def _stage_bus_dsp(ctx: SimpleNamespace) -> None:
 
 def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], dict[str, np.ndarray]]:
     """Automation, sidechain, delay/reverb sends, fades, mastering and timeline assembly."""
+    tb = ctx.tb
+    free_tracks = ctx.free_tracks
+    track_bufs = ctx.track_bufs
+    track_events = ctx.track_events
     arp = ctx.arp
     bar_dur = ctx.bar_dur
     bars = ctx.bars
@@ -1177,6 +1184,8 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
             rt60=float(dsp_cfg.get("reverb_rt60", 1.8)),
         )
         send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08 + fx * 0.4
+        for f_track in free_tracks:
+            send = send + track_bufs[str(f_track["name"])] * float(f_track.get("reverb_send", 0.3))
         verb = np.stack([dsp.fft_convolve(send[ch], ir[ch]) for ch in range(2)]) * _auto(
             "reverb_mix_curve", float(dsp_cfg.get("reverb_mix", 0.45)), 0.0, 1.0
         )
@@ -1195,13 +1204,33 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         "reverb": verb,
     }
     mix_all = drums + fx + verb + pad_ducked + arp_ducked + bass_ducked + lead
+    for f_track in free_tracks:
+        t_name = str(f_track["name"])
+        t_buf = track_bufs[t_name]
+        duck_amt = float(f_track.get("duck", 0.0))
+        if duck_amt > 0.0 and not dry_preview:
+            t_buf = t_buf * (1.0 - duck_amt + duck_amt * duck)
+        d_send = float(f_track.get("delay_send", 0.0))
+        if d_send > 0.0 and not dry_preview:
+            dry_part = t_buf * d_send
+            t_buf = t_buf + (
+                dsp.pingpong_delay(dry_part, sr, delay_s=beat_sec * float(dsp_cfg.get("delay_beats", 0.75)),
+                                   fb=float(dsp_cfg.get("delay_fb", 0.36)))
+                - dry_part
+            )
+        raw_stems[f"track_{t_name}"] = t_buf
+        mix_all = mix_all + t_buf
 
     if bars_range is not None:
-        s0 = int(round((req_start - render_start_bar) * bar_dur * sr))
-        s1 = s0 + int(round((req_end - req_start) * bar_dur * sr))
+        if tb.constant:
+            s0 = int(round((req_start - render_start_bar) * bar_dur * sr))
+            s1 = s0 + int(round((req_end - req_start) * bar_dur * sr))
+        else:
+            s0 = int(round((tb.bar_start(req_start) - tb.bar_start(render_start_bar)) * sr))
+            s1 = s0 + int(round((tb.bar_start(req_end) - tb.bar_start(req_start)) * sr))
         out_raw = mix_all[:, s0:s1]
         stems = {name: arr[:, s0:s1] for name, arr in raw_stems.items()}
-        out_dur = (req_end - req_start) * bar_dur
+        out_dur = (req_end - req_start) * bar_dur if tb.constant else tb.bar_start(req_end) - tb.bar_start(req_start)
     elif is_loop and not dry_preview:
         out_raw = mix_all[:, n_loop : n_loop * 2]
         stems = {name: arr[:, n_loop : n_loop * 2] for name, arr in raw_stems.items()}
@@ -1212,7 +1241,7 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         out_dur = loop_dur
 
     if bars_range is None and not is_loop and fx_cfg.get("fade_out_bar") is not None:
-        fade_t0 = float(fx_cfg["fade_out_bar"]) * bar_dur
+        fade_t0 = tb.bar_start(int(fx_cfg["fade_out_bar"]))
         fade_rate = float(fx_cfg.get("fade_out_rate", 0.45))
         t_out = np.arange(out_raw.shape[1]) / sr
         fade_env = np.where(t_out >= fade_t0, np.exp(-(t_out - fade_t0) * fade_rate), 1.0)
@@ -1235,7 +1264,7 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
 
     n_out = out_raw.shape[1]
     if bars_range is not None:
-        t_out_frac = (((np.arange(n_out) / sr) + req_start * bar_dur) % loop_dur) / loop_dur if loop_dur else np.zeros(n_out)
+        t_out_frac = (((np.arange(n_out) / sr) + tb.bar_start(req_start)) % loop_dur) / loop_dur if loop_dur else np.zeros(n_out)
     else:
         t_out_frac = (np.arange(n_out) % n_loop) / n_loop if n_loop else np.zeros(n_out)
 
@@ -1265,15 +1294,15 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
     section_markers = [
         {
             "name": str(section.get("name", f"Section {index + 1}")),
-            "start": round(float(section.get("start_bar", 0)) * bar_dur, 4),
-            "end": round(float(section.get("end_bar", bars)) * bar_dur, 4),
+            "start": round(tb.bar_start(int(section.get("start_bar", 0))), 4),
+            "end": round(tb.bar_start(int(section.get("end_bar", bars))), 4),
         }
         for index, section in enumerate(sections)
     ]
     fx_markers: dict[str, list[float]] = {}
     for key in ("impacts", "risers", "snare_rolls", "breath_bars", "final_kicks"):
         if key in fx_cfg:
-            fx_markers[key] = [round(float(bar) * bar_dur, 4) for bar in fx_cfg[key]]
+            fx_markers[key] = [round(tb.bar_start(int(bar)), 4) for bar in fx_cfg[key]]
     timeline: dict[str, Any] = {
         "title": meta.get("title", "untitled"),
         "bpm": bpm,
@@ -1286,13 +1315,13 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
             {
                 "notes": segment["notes"],
                 "root": segment["root"],
-                "start": round(float(segment["start_bar"]) * bar_dur, 4),
-                "end": round(float(segment["end_bar"]) * bar_dur, 4),
+                "start": round(tb.bar_start(int(segment["start_bar"])), 4),
+                "end": round(tb.bar_start(int(segment["end_bar"])), 4),
             }
             for segment in segments
         ],
         "fx": fx_markers,
-        "events": event_markers(fx_cfg.get("events"), bar_dur, beat_sec),
+        "events": event_markers(fx_cfg.get("events"), bar_dur, beat_sec, timebase=tb),
         "automation": {
             key: dsp_cfg[key]
             for key in sorted(dsp_cfg)
@@ -1303,9 +1332,59 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         "lead": lead_events,
         "bands": bands,
     }
+    if free_tracks:
+        timeline["tracks"] = track_events
+    if not tb.constant:
+        timeline["tempo"] = tb.markers()
     if bars_range is not None:
         timeline["bars_range"] = [req_start, req_end]
     return loop_stereo, timeline, stems
+
+
+def _stage_free_tracks(ctx: SimpleNamespace) -> None:
+    """Free `tracks` (any synth, own bus) for one repetition; each track has its own RNG."""
+    tb = ctx.tb
+    for track in ctx.free_tracks:
+        name = str(track["name"])
+        buf = ctx.track_bufs[name]
+        synth = str(track.get("synth", "analog_lead"))
+        params = dict(track.get("params") or {})
+        gain = float(track.get("gain", 0.4))
+        pan = float(np.clip(track.get("pan", 0.0), -1.0, 1.0))
+        rng = track_rng(ctx.seed, name)
+        for n_idx, ev in enumerate(track.get("notes") or []):
+            bar_i, beat_i, note, dur_b = ev[:4]
+            vel = int(ev[4]) if len(ev) == 5 else 100
+            bar_int = int(bar_i)
+            if not (ctx.render_start_bar <= bar_int < ctx.render_end_bar):
+                continue
+            sec_gain = section_gain(ctx.sections, bar_int, name)
+            if sec_gain <= 0.0:
+                continue
+            abs_beat = float(bar_i) * ctx.beats_per_bar + float(beat_i)
+            t_rel = tb.note_time(float(bar_i), float(beat_i))
+            dur_s = tb.span(abs_beat, ctx._sustained_dur_beats(abs_beat, float(dur_b)))
+            if ctx.dry_preview:
+                sig = _dry_preview_voice(dsp.midi_hz(float(note)), dur_s, ctx.sr, kind="saw")
+            else:
+                sig = render_voice(synth, float(note), dur_s, ctx.sr, rng, params, velocity=vel, rr_index=n_idx)
+            dsp.place_stereo(buf, sig, max(0.0, ctx.rep_off + t_rel), ctx.sr, gain=gain * sec_gain * (vel / 127.0), pan=pan)
+            if ctx.rep == ctx.reps - 1 and ctx.req_start <= bar_int < ctx.req_end:
+                ctx.track_events[name].append(
+                    {"t": round(t_rel - tb.bar_start(ctx.req_start), 4), "note": int(note), "dur": round(dur_s, 4)}
+                )
+
+
+def _stage_free_tracks_dsp(ctx: SimpleNamespace) -> None:
+    """Per-track insert DSP (`tracks[].fx`), using a private RNG per track."""
+    if ctx.dry_preview:
+        return
+    for track in ctx.free_tracks:
+        name = str(track["name"])
+        fx_cfg = track.get("fx") or {}
+        if fx_cfg:
+            rng = track_rng(ctx.seed + 1, name)
+            ctx.track_bufs[name] = _apply_instrument_dsp(ctx.track_bufs[name], fx_cfg, ctx.sr, ctx.bpm, rng)
 
 
 def render_track_with_stems(
@@ -1349,12 +1428,17 @@ def render_track_with_stems(
     beat_sec = 60.0 / bpm
     _, _, beats_per_bar = parse_time_signature(meta)
     bar_dur = beats_per_bar * beat_sec
-    loop_dur = bars * bar_dur
+    tb = Timebase(bpm, beats_per_bar, bars, parse_tempo_map(meta, bars))
+    loop_dur = tb.total()
     n_loop = int(round(loop_dur * sr))
-    render_dur = (render_end_bar - render_start_bar) * bar_dur
+    render_dur = (
+        (render_end_bar - render_start_bar) * bar_dur
+        if tb.constant
+        else tb.bar_start(render_end_bar) - tb.bar_start(render_start_bar)
+    )
     n_render = int(round(render_dur * sr))
     n_total = n_loop * reps if bars_range is None else n_render
-    render_origin_sec = render_start_bar * bar_dur
+    render_origin_sec = tb.bar_start(render_start_bar)
 
     inst = spec.get("instruments", {})
     patterns = spec["patterns"]
@@ -1371,6 +1455,9 @@ def render_track_with_stems(
     lead = np.zeros((2, n_total), dtype=np.float64)
     fx = np.zeros((2, n_total), dtype=np.float64)
     fx_post = np.zeros((2, n_total), dtype=np.float64)  # fx.events with post_fade: true
+    free_tracks = [t for t in (spec.get("tracks") or []) if isinstance(t, dict)]
+    track_bufs = {str(t["name"]): np.zeros((2, n_total), dtype=np.float64) for t in free_tracks}
+    track_events: dict[str, list[dict[str, float | int]]] = {str(t["name"]): [] for t in free_tracks}
 
     drums_cfg = inst.get("drums", {})
     drum_style = drums_cfg.get("style", "four_on_the_floor")
@@ -1454,7 +1541,9 @@ def render_track_with_stems(
         _stage_harmony(ctx)
         _stage_lead(ctx)
         _stage_extra_tracks(ctx)
+        _stage_free_tracks(ctx)
     _stage_bus_dsp(ctx)
+    _stage_free_tracks_dsp(ctx)
     return _stage_mixdown(ctx)
 
 

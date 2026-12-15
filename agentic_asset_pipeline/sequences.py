@@ -43,6 +43,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterable, List, Sequence, Union
 
+from .transforms import apply_section_transpose
+
 Payload = Union[int, float, List[int]]
 Step = tuple[float, Payload, float]
 """``(timeFraction, payload, weight)`` with ``timeFraction`` in ``[0, 1)``."""
@@ -1116,6 +1118,32 @@ def _expand_curves(spec: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str,
     return spec, provenance
 
 
+def _expand_free_tracks(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Materialise generator declarations inside top-level `tracks[].notes` (slot `lead`)."""
+    provenance: list[dict[str, Any]] = []
+    total_bars = int(spec["meta"]["bars"])
+    for t_idx, track in enumerate(spec.get("tracks") or []):
+        if not isinstance(track, dict) or not isinstance(track.get("notes"), list):
+            continue
+        if not any(is_generator(v) for v in track["notes"]):
+            continue
+        out: list[Any] = []
+        for index, value in enumerate(track["notes"]):
+            if is_generator(value):
+                path = f"tracks[{t_idx}].notes[{index}]"
+                bar0, bar1 = _bars_range(value, total_bars)
+                filled = expand_generator(value, "lead", _pool_for(value, spec), bar0, bar1)
+                provenance.append(_provenance(value, path, bar0, bar1, len(filled)))
+                if bool(value.get("follow_chord", False)):
+                    filled = _apply_chord_projection(spec, filled, path, provenance)
+                out.extend(filled)
+            else:
+                out.append(value)
+        out.sort(key=lambda ev: (int(ev[0]), float(ev[1]), int(ev[2])))
+        track["notes"] = out
+    return provenance
+
+
 def expand_spec(spec: dict[str, Any]) -> dict[str, Any]:
     """Return a deep copy of `spec` with every generator declaration materialised.
 
@@ -1140,9 +1168,10 @@ def expand_spec(spec: dict[str, Any]) -> dict[str, Any]:
         generations.extend(provenance)
     resolved, curve_prov = _expand_curves(resolved)
     generations.extend(curve_prov)
+    generations.extend(_expand_free_tracks(resolved))
     if generations:
         resolved["generations"] = generations
-    return resolved
+    return apply_section_transpose(resolved)
 
 
 def is_generator(value: Any) -> bool:

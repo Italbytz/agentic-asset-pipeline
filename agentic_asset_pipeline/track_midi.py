@@ -12,6 +12,8 @@ import numpy as np
 from . import midi_master
 from .events import DEFAULT_DUR_BEATS, DEFAULT_GAIN
 from .presets import resolve_instrument_presets
+from .timebase import parse_tempo_map
+from .transforms import parse_key
 from .sequences import chord_segments, expand_spec
 from .track_schema import (
     _drum_events_for_bar,
@@ -385,6 +387,22 @@ def export_track_midi(
                 ch = 10
             tracks[tname].append((t_cc, bytes([0xB0 | ch, int(ctrl) & 0x7F, int(val) & 0x7F])))
 
+    # free tracks: one MIDI track each, channels after the extra tracks (never 9 = drums)
+    used_channels = {0, 1, 2, 3, 4, 5, 9}
+    for t_idx, extra in enumerate(patterns.get("extra_tracks", [])):
+        ch_e = int(extra.get("channel", extra_channels[t_idx % len(extra_channels)]))
+        used_channels.add(10 if ch_e == 9 else ch_e)
+    free_pool = [c for c in range(16) if c not in used_channels] or [15]
+    for f_idx, f_track in enumerate(spec.get("tracks") or []):
+        f_name = str(f_track["name"])
+        f_ch = free_pool[f_idx % len(free_pool)]
+        tracks.setdefault(f_name, [(0, bytes([0xC0 | f_ch, int(f_track.get("gm_program", 48)) & 0x7F]))])
+        for ev in f_track.get("notes") or []:
+            fb, fbt, fn, fd = ev[:4]
+            f_vel = int(ev[4]) if len(ev) == 5 else 100
+            t_ev = int(round((float(fb) * beats_per_bar + float(fbt)) * tpqn))
+            add_note(f_name, f_ch, t_ev, max(10, int(round(float(fd) * tpqn)) - 10), int(fn), f_vel)
+
     # fx.events: tonal one-shots as a GM track, named events as MIDI marker meta events
     event_programs = {"bell": 14, "tone_rise": 80}
     fx_events = fx_cfg.get("events") or []
@@ -402,6 +420,19 @@ def export_track_midi(
 
     track_order = [name for name, evs in tracks.items() if _has_notes(evs)]
     if track_order:
+        # sections[].key: key-signature meta events at section starts
+        for sec in sections:
+            if sec.get("key"):
+                sf, mi = parse_key(str(sec["key"]))
+                tracks[track_order[0]].append(
+                    (int(sec.get("start_bar", 0)) * bar_ticks, b"\xFF\x59\x02" + bytes([sf & 0xFF, mi]))
+                )
+        # meta.tempo_map: tempo meta events at the bar boundaries (ticks stay beat-based)
+        for t_bar, t_bpm in parse_tempo_map(meta, bars):
+            if t_bar == 0 and abs(t_bpm - bpm) < 1e-9:
+                continue
+            us = int(round(60_000_000.0 / t_bpm))
+            tracks[track_order[0]].append((t_bar * bar_ticks, b"\xFF\x51\x03" + us.to_bytes(3, "big")))
         for ev in fx_events:
             if not ev.get("name"):
                 continue

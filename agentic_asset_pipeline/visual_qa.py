@@ -21,7 +21,8 @@ import json
 import struct
 import zlib
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 import numpy as np
 
