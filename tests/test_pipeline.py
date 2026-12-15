@@ -2380,6 +2380,73 @@ class TestGodotAssetPipeline(unittest.TestCase):
             _, rendered = instrument_probe.read_wav_stereo(res["wav"])
             self.assertGreater(float(np.max(np.abs(rendered))), 0.1)
 
+    def test_breakbeat_slicer_procedural_and_wav(self) -> None:
+        from agentic_asset_pipeline import breakbeat, dsp_mastering as dsp
+
+        sr = 44100
+        rng = np.random.default_rng(7)
+        bank_grid = breakbeat.prepare_breakbeat_bank(
+            {"preset": "amen_style", "slices": 16, "slice_mode": "grid", "reverse_slices": [15], "pitch_semitones": 2.0},
+            sr,
+            172.0,
+            4.0,
+            rng,
+        )
+        self.assertEqual(len(bank_grid["bounds"]), 16)
+        sl0 = breakbeat.render_breakbeat_slice(bank_grid, 0, 0.25)
+        self.assertEqual(sl0.shape[0], 2)
+        self.assertGreater(float(np.max(np.abs(sl0))), 0.05)
+
+        bank_tr = breakbeat.prepare_breakbeat_bank(
+            {"preset": "jungle_roll", "slices": 12, "slice_mode": "transient"},
+            sr,
+            172.0,
+            4.0,
+            rng,
+        )
+        self.assertEqual(len(bank_tr["bounds"]), 12)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            wav_src = tmp_p / "src_break.wav"
+            loop_audio = breakbeat.generate_procedural_break(sr, 172.0, 4.0, 1, rng, preset="dnb_two_step")
+            pcm = (np.clip(loop_audio, -1.0, 1.0).T * 32767.0).astype(np.int16)
+            with wave.open(str(wav_src), "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(sr)
+                wf.writeframes(pcm.tobytes())
+
+            spec = {
+                "meta": {"title": "bb_test", "bpm": 172, "bars": 2, "seed": 5},
+                "instruments": {"drums": {"style": "none"}},
+                "tracks": [
+                    {
+                        "name": "amen_chop",
+                        "synth": "breakbeat",
+                        "gain": 0.9,
+                        "params": {"preset": "amen_style", "slices": 16, "reverse_slices": [14]},
+                        "notes": [
+                            [0, 0.0, 0, 0.5], [0, 0.5, 2, 0.5], [0, 1.0, 4, 0.5], [0, 1.5, 6, 0.5],
+                            [0, 2.0, 10, 0.5], [0, 2.5, 4, 0.5], [0, 3.0, 14, 0.5], [0, 3.5, 15, 0.5],
+                        ],
+                    },
+                    {
+                        "name": "wav_chop",
+                        "synth": "breakbeat",
+                        "gain": 0.7,
+                        "params": {"wav": str(wav_src), "slices": 8, "slice_mode": "transient"},
+                        "notes": [[1, 0.0, 0, 1.0], [1, 1.0, 3, 1.0], [1, 2.0, 5, 1.0], [1, 3.0, 7, 1.0]],
+                    },
+                ],
+                "patterns": {"chords": [[[48, 55, 60], 40, 0, 2]]},
+            }
+            spec_p = tmp_p / "bb.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
+            _, rendered = instrument_probe.read_wav_stereo(res["wav"])
+            self.assertGreater(float(np.max(np.abs(rendered))), 0.1)
+
 
 if __name__ == "__main__":
     unittest.main()

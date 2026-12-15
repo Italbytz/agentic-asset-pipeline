@@ -42,6 +42,7 @@ from collections.abc import Callable
 
 import numpy as np
 
+from . import breakbeat
 from . import dsp_mastering as dsp
 from . import sfz_sampler
 from .events import synth_bell
@@ -49,6 +50,7 @@ from .events import synth_bell
 FREE_SYNTHS = {
     "sine", "supersaw", "polyblep_saw", "polyblep_pulse", "analog_lead", "fm_lead", "fm_voice",
     "pluck", "karplus_strong", "mallet", "drawbar_organ", "sub_bass", "bell", "wavetable", "sfz",
+    "breakbeat",
 }
 RESERVED_NAMES = {"drums", "bass", "bass_sub", "pad", "arp", "lead", "fx", "fx_events", "reverb"}
 _ENVELOPED = {"sine", "supersaw", "polyblep_saw", "polyblep_pulse"}
@@ -90,6 +92,11 @@ def unknown_params(synth: str, params: dict[str, Any]) -> list[str]:
         accepted = {"amp_attack_s", "amp_decay_s", "amp_sustain", "amp_release_s", "stereo_spread", "duty", "detune"}
     elif synth == "sfz":
         accepted = {"sfz", "sfz_path", "release_override_s"}
+    elif synth == "breakbeat":
+        accepted = {
+            "wav", "source_wav", "preset", "slices", "slice_mode", "source_bars",
+            "source_bpm", "pitch_semitones", "reverse_slices", "room_mix", "break_drive", "gate",
+        }
     else:  # bell
         accepted = set()
     return sorted(set(params) - accepted)
@@ -181,6 +188,11 @@ def validate_tracks(tracks: Any, bars: int, beats_per_bar: float) -> list[str]:
                 errors.append(f"{path}.params not supported by '{synth}': {', '.join(bad)}")
             if synth == "sfz" and not (params.get("sfz") or params.get("sfz_path")):
                 errors.append(f"{path}.params.sfz is required for synth 'sfz'")
+            if synth == "breakbeat":
+                if "preset" in params and params["preset"] not in breakbeat.BREAK_PRESETS:
+                    errors.append(f"{path}.params.preset must be one of {breakbeat.BREAK_PRESETS}")
+                if "slice_mode" in params and params["slice_mode"] not in ("grid", "transient"):
+                    errors.append(f"{path}.params.slice_mode must be 'grid' or 'transient'")
         if "fx" in tr and not isinstance(tr["fx"], dict):
             errors.append(f"{path}.fx must be an object")
         for key, lo, hi in (("gain", 0.0, 4.0), ("pan", -1.0, 1.0), ("reverb_send", 0.0, 2.0),

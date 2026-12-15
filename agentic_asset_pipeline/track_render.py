@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 
+from . import breakbeat
 from . import dsp_mastering as dsp
 from . import sfz_sampler
 from .dependencies import find_executable, require_executable
@@ -1425,6 +1426,17 @@ def _stage_free_tracks(ctx: SimpleNamespace) -> None:
         gain = float(track.get("gain", 0.4))
         pan = float(np.clip(track.get("pan", 0.0), -1.0, 1.0))
         rng = track_rng(ctx.seed, name)
+        bb_bank = None
+        if synth == "breakbeat" and not ctx.dry_preview:
+            banks = getattr(ctx, "breakbeat_banks", None)
+            if banks is None:
+                banks = {}
+                ctx.breakbeat_banks = banks
+            if name not in banks:
+                banks[name] = breakbeat.prepare_breakbeat_bank(
+                    params, ctx.sr, ctx.bpm, ctx.beats_per_bar, rng
+                )
+            bb_bank = banks[name]
         for n_idx, ev in enumerate(track.get("notes") or []):
             bar_i, beat_i, note, dur_b = ev[:4]
             vel = int(ev[4]) if len(ev) == 5 else 100
@@ -1439,6 +1451,8 @@ def _stage_free_tracks(ctx: SimpleNamespace) -> None:
             dur_s = tb.span(abs_beat, ctx._sustained_dur_beats(abs_beat, float(dur_b)))
             if ctx.dry_preview:
                 sig = _dry_preview_voice(dsp.midi_hz(float(note)), dur_s, ctx.sr, kind="saw")
+            elif bb_bank is not None:
+                sig = breakbeat.render_breakbeat_slice(bb_bank, int(round(note)), dur_s)
             else:
                 sig = render_voice(synth, float(note), dur_s, ctx.sr, rng, params, velocity=vel, rr_index=n_idx)
             dsp.place_stereo(buf, sig, max(0.0, ctx.rep_off + t_rel), ctx.sr, gain=gain * sec_gain * (vel / 127.0), pan=pan)

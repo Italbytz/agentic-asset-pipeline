@@ -419,7 +419,11 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
     track_reports: dict[str, Any] = {}
     rate_keys = ("max_outside_scale_rate", "max_outside_chord_rate", "max_strong_beat_outside_chord_rate")
     for track in spec.get("tracks") or []:
-        if not isinstance(track, dict) or track.get("harmony", "check") == "ignore":
+        if (
+            not isinstance(track, dict)
+            or track.get("harmony", "check") == "ignore"
+            or track.get("synth") == "breakbeat"
+        ):
             continue
         t_name = str(track.get("name", "track"))
         t_notes = [ev for ev in track.get("notes") or [] if isinstance(ev, list) and len(ev) >= 4]
