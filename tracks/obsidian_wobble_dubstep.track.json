@@ -59,7 +59,9 @@
       "humanize": {
         "timing_ms": 2.5,
         "velocity": 0.06
-      }
+      },
+      "ott_mix": 0.35,
+      "ott_amount": 0.7
     },
     "bass": {
       "synth": "analog_lead",
@@ -73,7 +75,9 @@
       "q": 3.2,
       "lfo_to_cutoff": 1600.0,
       "lfo_rate_beats": 0.5,
-      "mono_below_hz": 120.0
+      "mono_below_hz": 120.0,
+      "ott_mix": 0.45,
+      "ott_amount": 0.8
     },
     "pad": {
       "synth": "supersaw",
@@ -1109,14 +1113,16 @@
       },
       "fx": {
         "highpass_hz": 220.0,
-        "drive": 3.5,
-        "waveshape_mode": "soft_tanh",
+        "drive": 2.6,
+        "waveshape_mode": "wavefold",
         "cutoff_hz": 1150.0,
         "filter_mode": "notch",
         "q": 3.0,
         "lfo_to_cutoff": 900.0,
         "lfo_rate_beats": 0.3333,
-        "chorus_mix": 0.3
+        "chorus_mix": 0.3,
+        "ott_mix": 0.55,
+        "ott_amount": 0.85
       },
       "duck": 0.82,
       "notes": [
@@ -1465,13 +1471,14 @@
       "params": {},
       "fx": {
         "highpass_hz": 180.0,
-        "drive": 3.4,
-        "waveshape_mode": "soft_tanh",
+        "drive": 2.8,
+        "waveshape_mode": "hard_clip",
         "cutoff_hz": 600.0,
         "filter_mode": "lp",
         "q": 3.5,
         "lfo_to_cutoff": 1800.0,
-        "lfo_rate_beats": 0.25
+        "lfo_rate_beats": 0.25,
+        "ott_mix": 0.55
       },
       "duck": 0.82,
       "notes": [
@@ -13556,6 +13563,8 @@
     "delay_fb": 0.3,
     "reverb_mix": 0.24,
     "glue": 0.48,
-    "peak": 0.84
+    "peak": 0.84,
+    "ott_mix": 0.25,
+    "ott_amount": 0.65
   }
 }

@@ -368,6 +368,17 @@ def _apply_instrument_dsp(
         wet = np.stack([dsp.fft_convolve(bus[ch], ir[ch]) for ch in range(bus.shape[0])])
         bus = bus + wet * reverb_mix
 
+    ott_mix = float(cfg.get("ott_mix", 0.0))
+    if ott_mix > 0.0:
+        bus = dsp.multiband_ott(
+            bus,
+            sr,
+            mix=ott_mix,
+            amount=float(cfg.get("ott_amount", 0.75)),
+            low_hz=float(cfg.get("ott_low_hz", 250.0)),
+            high_hz=float(cfg.get("ott_high_hz", 2500.0)),
+        )
+
     return bus
 
 
@@ -1353,6 +1364,14 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         glue_amt = float(dsp_cfg.get("glue", 0.0))
         if glue_amt > 0.0:
             shaped = dsp.bus_glue(shaped, sr, amount=glue_amt)
+        ott_mix = float(dsp_cfg.get("ott_mix", 0.0))
+        if ott_mix > 0.0:
+            shaped = dsp.multiband_ott(
+                shaped,
+                sr,
+                mix=ott_mix,
+                amount=float(dsp_cfg.get("ott_amount", 0.65)),
+            )
         loop_stereo = dsp.master_limit(
             shaped,
             drive=_auto_out("drive_curve", float(dsp_cfg.get("drive", 1.32)), 1.0, 6.0),

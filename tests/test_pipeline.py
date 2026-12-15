@@ -550,7 +550,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertLess(shaped_dc, raw_dc * 0.1)
 
         with self.assertRaises(ValueError):
-            dsp_mastering.waveshape(mono, sr, mode="hard_clip")
+            dsp_mastering.waveshape(mono, sr, mode="invalid")
         with self.assertRaises(ValueError):
             dsp_mastering.waveshape(mono, sr, oversample=4)
 
@@ -2446,6 +2446,31 @@ class TestGodotAssetPipeline(unittest.TestCase):
             res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
             _, rendered = instrument_probe.read_wav_stereo(res["wav"])
             self.assertGreater(float(np.max(np.abs(rendered))), 0.1)
+
+    def test_waveshape_aggressive_and_multiband_ott(self) -> None:
+        from agentic_asset_pipeline import dsp_mastering as dsp
+
+        sr = 44100
+        t = np.arange(sr // 2, dtype=np.float64) / sr
+        sine = 0.6 * np.sin(2.0 * np.pi * 220.0 * t)
+
+        for mode in ("hard_clip", "wavefold", "bitcrush"):
+            shaped = dsp.waveshape(sine, sr, mode=mode, drive=3.0)
+            self.assertEqual(shaped.shape, sine.shape)
+            self.assertTrue(np.all(np.isfinite(shaped)))
+            self.assertGreater(float(np.max(np.abs(shaped))), 0.2)
+
+        # OTT lifts quiet harmonic content while keeping loud peaks controlled
+        quiet = np.stack([
+            0.006 * np.sin(2.0 * np.pi * 120.0 * t) + 0.006 * np.sin(2.0 * np.pi * 1200.0 * t),
+            0.006 * np.sin(2.0 * np.pi * 120.0 * t) + 0.006 * np.sin(2.0 * np.pi * 1200.0 * t),
+        ])
+        lifted = dsp.multiband_ott(quiet, sr, mix=1.0, amount=0.9)
+        self.assertGreater(float(np.std(lifted)), 1.5 * float(np.std(quiet)))
+
+        loud = np.stack([0.9 * np.sin(2.0 * np.pi * 1000.0 * t)] * 2)
+        tamed = dsp.multiband_ott(loud, sr, mix=1.0, amount=0.9)
+        self.assertLess(float(np.max(np.abs(tamed))), float(np.max(np.abs(loud))))
 
 
 if __name__ == "__main__":

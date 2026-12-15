@@ -1083,6 +1083,13 @@ def _waveshape_channel(
     def _shape(buf: np.ndarray) -> np.ndarray:
         if mode == "soft_tanh":
             return np.tanh(g * buf) / norm
+        if mode == "hard_clip":
+            return np.clip(g * buf, -1.0, 1.0)
+        if mode == "wavefold":
+            return np.sin(g * buf * (math.pi * 0.5))
+        if mode == "bitcrush":
+            levels = max(4.0, 64.0 / max(g, 0.5))
+            return np.clip(np.round(buf * levels) / levels, -1.0, 1.0)
         return np.tanh(g * (buf + float(asym) * (buf * buf))) / norm
 
     if oversample == 2 and n >= 4:
@@ -1126,9 +1133,11 @@ def waveshape(
     asym: float = 0.15,
     oversample: int = 2,
 ) -> np.ndarray:
-    """Apply dual-stage waveshaping ('soft_tanh' or 'asym_tube') with optional 2x oversampling."""
-    if mode not in {"soft_tanh", "asym_tube"}:
-        raise ValueError(f"Unsupported waveshape mode {mode!r}; expected 'soft_tanh' or 'asym_tube'")
+    """Apply dual-stage waveshaping ('soft_tanh', 'asym_tube', 'hard_clip', 'wavefold', 'bitcrush')."""
+    if mode not in {"soft_tanh", "asym_tube", "hard_clip", "wavefold", "bitcrush"}:
+        raise ValueError(
+            f"Unsupported waveshape mode {mode!r}; expected 'soft_tanh', 'asym_tube', 'hard_clip', 'wavefold', or 'bitcrush'"
+        )
     if oversample not in {1, 2}:
         raise ValueError(f"Unsupported oversample factor {oversample!r}; expected 1 or 2")
     arr = np.asarray(signal, dtype=np.float64)
@@ -1236,6 +1245,80 @@ def pingpong_delay(
         tap_sig = tap_sig * (0.0 if fb_k is None else fb_k)
         out[k % 2, shift:] += tap_sig[: n - shift]
     return out
+
+
+def multiband_ott(
+    signal: np.ndarray,
+    sr: int,
+    *,
+    mix: float = 0.45,
+    amount: float = 0.75,
+    low_hz: float = 250.0,
+    high_hz: float = 2500.0,
+) -> np.ndarray:
+    """Apply OTT-style 3-band upward/downward multiband compression.
+
+    Splits ``signal`` into complementary low, mid, and high bands, tracks a fast
+    block-level stereo envelope per band, compresses peaks above ``-14 dB`` and
+    lifts quiet harmonics below ``-32 dB`` (gated below ``-58 dB``).
+    """
+    arr = np.asarray(signal, dtype=np.float64)
+    mix_c = float(np.clip(mix, 0.0, 1.0))
+    amt_c = float(np.clip(amount, 0.0, 1.0))
+    if mix_c <= 0.0 or amt_c <= 0.0 or arr.shape[-1] == 0:
+        return arr.copy()
+
+    was_1d = arr.ndim == 1
+    stereo = np.stack([arr, arr]) if was_1d else arr
+    n = stereo.shape[1]
+
+    def _band_split(ch: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        lo = _one_pole_lp(ch, sr, float(low_hz))
+        hi = _one_pole_hp(ch, sr, float(high_hz))
+        mid = ch - lo - hi
+        return lo, mid, hi
+
+    lo_l, mid_l, hi_l = _band_split(stereo[0])
+    lo_r, mid_r, hi_r = _band_split(stereo[1])
+    bands = [(lo_l, lo_r), (mid_l, mid_r), (hi_l, hi_r)]
+
+    block = max(1, min(64, n))
+    n_blocks = max(1, (n + block - 1) // block)
+    dt_blk = block / float(sr)
+    att_a = math.exp(-dt_blk / 0.008)
+    rel_a = math.exp(-dt_blk / 0.085)
+    x_blk = (np.arange(n_blocks, dtype=np.float64) + 0.5) * block
+    x_samp = np.arange(n, dtype=np.float64)
+
+    wet = np.zeros_like(stereo)
+    for b_l, b_r in bands:
+        peak = np.maximum(np.abs(b_l), np.abs(b_r))
+        pad_n = n_blocks * block - n
+        if pad_n > 0:
+            peak = np.pad(peak, (0, pad_n))
+        blk_pk = peak.reshape(n_blocks, block).max(axis=1)
+
+        env_blk = np.empty(n_blocks, dtype=np.float64)
+        cur = 0.0
+        for i, p_val in enumerate(blk_pk.tolist()):
+            a = att_a if p_val > cur else rel_a
+            cur = a * cur + (1.0 - a) * p_val
+            env_blk[i] = cur
+
+        env_db = 20.0 * np.log10(np.maximum(env_blk, 1e-5))
+        # Downward above -14 dB (4:1)
+        down_db = np.where(env_db > -14.0, -0.75 * (env_db + 14.0), 0.0)
+        # Upward between -58 dB and -32 dB (capped at +12 dB)
+        active = np.clip((env_db + 58.0) / 10.0, 0.0, 1.0)
+        up_db = np.where(env_db < -32.0, np.minimum(12.0, 0.55 * (-32.0 - env_db)) * active, 0.0)
+        gain_blk = np.power(10.0, (amt_c * (down_db + up_db)) / 20.0)
+        gain_s = np.interp(x_samp, x_blk, gain_blk)
+
+        wet[0] += b_l * gain_s
+        wet[1] += b_r * gain_s
+
+    out = stereo * (1.0 - mix_c) + wet * mix_c
+    return out[0] if was_1d else out
 
 
 def mono_below(signal: np.ndarray, sr: int, cutoff_hz: float = 120.0) -> np.ndarray:
