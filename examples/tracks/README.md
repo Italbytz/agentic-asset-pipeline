@@ -50,13 +50,12 @@ Full multi-act arrangements using `free_tracks`, bar automation, `sections[].tra
 
 ### Classical Arrangements (`midi-master` — FluidSynth + `GeneralUser-GS.sf2`)
 
-Derived from public-domain and Creative Commons scores of the [Mutopia Project](https://www.mutopiaproject.org/):
+Derived from public-domain scores of the [Mutopia Project](https://www.mutopiaproject.org/) (plus one original MIT arrangement of a public-domain Saint-Saëns work):
 
 | Preview (`.ogg`) | Single Source of Truth | Workflow | License |
 |---|---|---|---|
 | `bach_bwv1068_air.ogg` | [`bach_bwv1068_air.track.json`](../../tracks/bach_bwv1068_air.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
 | `bach_bwv565_toccata.ogg` | [`bach_bwv565_toccata.track.json`](../../tracks/bach_bwv565_toccata.track.json) | `render-track` (Pure Python DSP) | Public Domain |
-| `bach_bwv772_invention01.ogg` | [`bach_bwv772_invention01.track.json`](../../tracks/bach_bwv772_invention01.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | CC BY-SA 3.0 |
 | `bach_bwv784_invention13.ogg` | [`bach_bwv784_invention13.track.json`](../../tracks/bach_bwv784_invention13.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `bach_bwv847_prelude.ogg` | [`bach_bwv847_prelude.track.json`](../../tracks/bach_bwv847_prelude.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `bach_bwvanh114_menuet.ogg` | [`bach_bwvanh114_menuet.track.json`](../../tracks/bach_bwvanh114_menuet.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
@@ -67,6 +66,6 @@ Derived from public-domain and Creative Commons scores of the [Mutopia Project](
 | `mozart_kv525_nachtmusik.ogg` | [`mozart_kv525_nachtmusik.track.json`](../../tracks/mozart_kv525_nachtmusik.track.json) | `render-track` (Pure Python DSP) | Public Domain |
 | `mussorgsky_bald_mountain.ogg` | [`mussorgsky_bald_mountain.track.json`](../../tracks/mussorgsky_bald_mountain.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
 | `mussorgsky_bald_mountain_drums.ogg` | [`mussorgsky_bald_mountain_drums.track.json`](../../tracks/mussorgsky_bald_mountain_drums.track.json) | `render-track` (Pure Python DSP) | Public Domain |
-| `saint_saens_op40_danse_macabre.ogg` | [`saint_saens_op40_danse_macabre.track.json`](../../tracks/saint_saens_op40_danse_macabre.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | MIT / Public Domain |
+| `saint_saens_op40_danse_macabre.ogg` | [`saint_saens_op40_danse_macabre.track.json`](../../tracks/saint_saens_op40_danse_macabre.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | MIT (own arrangement of Public Domain work; not from Mutopia) |
 | `satie_gymnopedie_1.ogg` | [`satie_gymnopedie_1.track.json`](../../tracks/satie_gymnopedie_1.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
 | `tchaikovsky_danse_napolitaine.ogg` | [`tchaikovsky_danse_napolitaine.track.json`](../../tracks/tchaikovsky_danse_napolitaine.track.json) | `midi-master` (`GeneralUser-GS.sf2`) | Public Domain |
