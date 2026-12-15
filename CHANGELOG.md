@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+- **Breakbeat slicer** (`breakbeat.py`, `synth: "breakbeat"` in `tracks`): unified slicing engine (`grid` and `transient` modes, `reverse_slices`, `pitch_semitones`, `gate`) supporting both external WAV loops and zero-sample procedural resampled breaks (`dnb_two_step`, `amen_style`, `jungle_roll`).
+- **3-band OTT multiband compressor** (`multiband_ott` in `dsp_mastering.py`): complementary 3-band upward/downward compression usable per instrument (`ott_mix`, `ott_amount`) and on the master bus (`dsp.ott_mix`).
+- **Aggressive waveshaping & EDM/DnB DSP**: `hard_clip`, `wavefold`, and `bitcrush` modes in `waveshape`; SVF `notch` filter mode; `mono_below` / `mono_below_hz` sub-bass monoing; per-instrument `delay_beats` / `delay_fb` / `delay_mix`; and `sidechain_snare_depth` / `sidechain_snare_release`.
+- **Wavetable synth & stereo phaser**: `synth_wavetable`, `stereo_phaser`, and `bus_glue` compression.
+- **Multi-shot & frame-diff QA** (`qa.py`): `analyze_shot`, `compare_shots`, `--analyze PNG [PNG ...]` (with `--json` and `--min-diff`), and `--times` multi-shot capture on `--scene`.
+- **Timeline drum events**: `timeline.json` now records `snares` and `hats` alongside `kicks`.
+- **Radio-length example tracks**: `aether_protocol_trance`, `neon_horizon_synthwave`, `velvet_circuit_electrofunk`, `cobalt_drift_dnb` (Liquid DnB), and `obsidian_wobble_dubstep` (Halftime Dubstep).
+
 ## 0.4.0
 
 ### Added
