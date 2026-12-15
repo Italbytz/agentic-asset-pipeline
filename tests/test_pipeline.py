@@ -2216,6 +2216,52 @@ class TestGodotAssetPipeline(unittest.TestCase):
             tail_rms = float(np.sqrt(np.mean(rendered[:, int(1.0 * sr_r) : int(1.5 * sr_r)] ** 2)))
             self.assertGreater(tail_rms, 0.01)
 
+    def test_wavetable_phaser_and_bus_glue(self) -> None:
+        rng = np.random.default_rng(11)
+        sr = 44100
+        wt = dsp_mastering.synth_wavetable(220.0, 0.4, sr, rng, morph_pos=0.1, morph_env=0.7)
+        self.assertEqual(wt.shape[0], 2)
+        self.assertTrue(np.all(np.isfinite(wt)))
+        self.assertGreater(float(np.max(np.abs(wt))), 0.1)
+
+        phased = dsp_mastering.stereo_phaser(wt, sr, mix=0.45, rate_hz=0.5, depth=0.7)
+        self.assertEqual(phased.shape, wt.shape)
+        self.assertTrue(np.all(np.isfinite(phased)))
+
+        glued = dsp_mastering.bus_glue(phased, sr, amount=0.4)
+        self.assertEqual(glued.shape, wt.shape)
+        self.assertTrue(np.all(np.isfinite(glued)))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            spec = {
+                "meta": {"title": "WT Test", "bpm": 120, "bars": 2},
+                "instruments": {
+                    "drums": {"style": "none"},
+                    "bass": {"synth": "none"},
+                    "pad": {"synth": "none"},
+                    "arp": {"synth": "pluck", "gain": 0.0},
+                    "lead": {"synth": "analog_lead", "gain": 0.0},
+                },
+                "patterns": {"chords": [[[60, 64, 67], 48, 0, 2]], "lead": []},
+                "tracks": [
+                    {
+                        "name": "wt_pad",
+                        "synth": "wavetable",
+                        "notes": [[0, 0.0, 60, 2.0, 96]],
+                        "params": {"morph_pos": 0.2, "morph_env": 0.6},
+                        "fx": {"phaser_mix": 0.35, "phaser_rate_hz": 0.3},
+                        "gain": 0.6,
+                    }
+                ],
+                "dsp": {"glue": 0.35, "peak": 0.8},
+            }
+            spec_p = tmp_p / "wt.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
+            _, rendered = instrument_probe.read_wav_stereo(res["wav"])
+            self.assertGreater(float(np.max(np.abs(rendered))), 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

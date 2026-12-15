@@ -316,6 +316,17 @@ def _apply_instrument_dsp(
         if chorus_mix > 0.0:
             bus = dsp.stereo_chorus(bus, sr, voices=chorus_voices, mix=chorus_mix)
 
+    phaser_mix = float(cfg.get("phaser_mix", 0.0))
+    if phaser_mix > 0.0:
+        bus = dsp.stereo_phaser(
+            bus,
+            sr,
+            mix=phaser_mix,
+            rate_hz=float(cfg.get("phaser_rate_hz", 0.28)),
+            depth=float(cfg.get("phaser_depth", 0.65)),
+            feedback=float(cfg.get("phaser_feedback", 0.25)),
+        )
+
     reverb_mix = float(cfg.get("reverb_mix", 0.0))
     if reverb_mix > 0.0:
         ir = dsp.make_stereo_reverb_ir(
@@ -1286,6 +1297,9 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
             mono_below_hz=float(dsp_cfg.get("mid_side_mono_hz", 130.0)),
             side_width=_auto_out("mid_side_width_curve", float(dsp_cfg.get("mid_side_width", 1.25)), 0.0, 2.5),
         )
+        glue_amt = float(dsp_cfg.get("glue", 0.0))
+        if glue_amt > 0.0:
+            shaped = dsp.bus_glue(shaped, sr, amount=glue_amt)
         loop_stereo = dsp.master_limit(
             shaped,
             drive=_auto_out("drive_curve", float(dsp_cfg.get("drive", 1.32)), 1.0, 6.0),

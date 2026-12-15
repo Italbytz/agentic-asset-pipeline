@@ -1796,3 +1796,151 @@ def export_audio(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+
+
+def synth_wavetable(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator,
+    voices: int = 3,
+    detune_cents: float = 16.0,
+    morph_pos: float = 0.20,
+    morph_env: float = 0.55,
+    morph_rate_hz: float = 0.35,
+    morph_depth: float = 0.25,
+    amp_attack_s: float = 0.04,
+    amp_decay_s: float = 0.25,
+    amp_sustain: float = 0.78,
+    amp_release_s: float = 0.25,
+    cutoff_hz: float = 4200.0,
+    width: float = 0.85,
+) -> np.ndarray:
+    """Synthesize an evolving 4-frame bandlimited wavetable voice with envelope + LFO morphing."""
+    n_note = max(0, int(round(dur * sr)))
+    if n_note == 0 or sr <= 0 or freq <= 0.0:
+        return np.zeros((2, n_note), dtype=np.float64)
+    n_tail = max(0, int(round(amp_release_s * sr)))
+    n = n_note + n_tail
+    t = np.arange(n, dtype=np.float64) / float(sr)
+
+    # 4-frame wavetable table (2048 samples per frame), bandlimited to Nyquist
+    table_len = 2048
+    max_h = max(1, min(32, int(0.42 * sr / max(20.0, freq))))
+    theta = np.linspace(0.0, 2.0 * np.pi, table_len, endpoint=False)
+    frames_spec = [
+        # 0: warm sine/tri-like body
+        lambda k: (1.0 / (k * k)) if k % 2 == 1 else (0.15 / k),
+        # 1: hollow formant / vocal-organ
+        lambda k: (1.0 / (k**1.15)) * (1.2 if k in (1, 3, 5, 7) else 0.35),
+        # 2: rich analog brass saw
+        lambda k: 1.0 / k,
+        # 3: airy harmonic shimmer
+        lambda k: (0.8 / k) + (0.45 if k in (4, 6, 8, 11) else 0.0),
+    ]
+    bank = np.zeros((4, table_len), dtype=np.float64)
+    for fi, wfn in enumerate(frames_spec):
+        acc = np.zeros(table_len, dtype=np.float64)
+        for k in range(1, max_h + 1):
+            acc += wfn(k) * np.sin(k * theta)
+        pk = float(np.max(np.abs(acc))) or 1.0
+        bank[fi] = acc / pk
+
+    m_env = adsr_envelope(n, sr, attack_s=max(0.02, amp_attack_s * 1.5), decay_s=max(0.15, amp_decay_s), sustain=0.45, release_s=amp_release_s, gate_samples=n_note)
+    m_lfo = np.sin(2.0 * np.pi * float(morph_rate_hz) * t + float(rng.random()) * 2.0 * np.pi)
+    pos = np.clip(float(morph_pos) + float(morph_env) * m_env + float(morph_depth) * m_lfo, 0.0, 1.0) * 3.0
+    i0 = np.clip(np.floor(pos).astype(int), 0, 2)
+    frac = pos - i0
+
+    voice_count = max(1, int(voices))
+    cents = np.linspace(-detune_cents, detune_cents, voice_count) if voice_count > 1 else np.array([0.0])
+    pans = (np.linspace(-1.0, 1.0, voice_count) * float(np.clip(width, 0.0, 1.0))) if voice_count > 1 else np.array([0.0])
+
+    out = np.zeros((2, n), dtype=np.float64)
+    for offset, pan in zip(cents, pans):
+        vf = float(freq) * (2.0 ** (float(offset) / 1200.0))
+        ph = ((float(rng.random()) + np.arange(n, dtype=np.float64) * (vf / float(sr))) % 1.0) * table_len
+        p0 = np.floor(ph).astype(int) % table_len
+        p1 = (p0 + 1) % table_len
+        pf = ph - np.floor(ph)
+        w0 = bank[i0, p0] * (1.0 - pf) + bank[i0, p1] * pf
+        w1 = bank[i0 + 1, p0] * (1.0 - pf) + bank[i0 + 1, p1] * pf
+        wave_v = w0 * (1.0 - frac) + w1 * frac
+        angle = (float(pan) + 1.0) * np.pi / 4.0
+        out[0] += wave_v * math.cos(angle)
+        out[1] += wave_v * math.sin(angle)
+    out *= math.sqrt(2.0) / voice_count
+
+    out *= adsr_envelope(
+        n, sr,
+        attack_s=amp_attack_s, decay_s=amp_decay_s, sustain=amp_sustain, release_s=amp_release_s,
+        gate_samples=n_note,
+    )
+    if float(cutoff_hz) > 0.0:
+        out = svf_filter(out, sr, float(np.clip(cutoff_hz, 40.0, 0.45 * sr)), q=0.85, mode="lp", poles=1)
+    return out
+
+
+def stereo_phaser(
+    stereo: np.ndarray,
+    sr: int,
+    mix: float = 0.35,
+    rate_hz: float = 0.28,
+    depth: float = 0.65,
+    feedback: float = 0.25,
+) -> np.ndarray:
+    """Apply a 4-stage stereo all-pass phaser with gentle L/R quadrature sweep."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if mix <= 0.0 or arr.size == 0:
+        return arr
+    n = arr.shape[1]
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    fb = float(np.clip(feedback, -0.7, 0.7))
+    dp = float(np.clip(depth, 0.0, 1.0))
+    wet = np.zeros_like(arr)
+    for ch in range(2):
+        lfo = 0.5 + 0.5 * np.sin(2.0 * np.pi * float(rate_hz) * t + ch * (np.pi / 2.0))
+        fc = 260.0 + (1800.0 * dp) * lfo
+        tan_w = np.tan(np.pi * np.clip(fc, 40.0, 0.4 * sr) / float(sr))
+        a = (tan_w - 1.0) / (tan_w + 1.0)
+        x_in = arr[ch]
+        s1 = s2 = s3 = s4 = 0.0
+        last_y = 0.0
+        y_out = np.empty(n, dtype=np.float64)
+        for i in range(n):
+            ai = float(a[i])
+            u = float(x_in[i]) + fb * last_y
+            v1 = ai * u + s1; s1 = u - ai * v1
+            v2 = ai * v1 + s2; s2 = v1 - ai * v2
+            v3 = ai * v2 + s3; s3 = v2 - ai * v3
+            v4 = ai * v3 + s4; s4 = v3 - ai * v4
+            last_y = v4
+            y_out[i] = v4
+        wet[ch] = y_out
+    m = float(np.clip(mix, 0.0, 1.0))
+    return arr * (1.0 - 0.5 * m) + wet * (0.5 * m)
+
+
+def bus_glue(stereo: np.ndarray, sr: int, amount: float = 0.35) -> np.ndarray:
+    """Apply gentle soft-knee RMS bus compression and subtle even-harmonic tape warmth."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    amt = float(np.clip(amount, 0.0, 1.0))
+    if amt <= 0.0 or arr.size == 0:
+        return arr
+    # Fast RMS-like envelope follower via 1-pole low-pass on power
+    pwr = 0.5 * (arr[0] ** 2 + arr[1] ** 2)
+    alpha = math.exp(-1.0 / max(1.0, 0.035 * sr))
+    env = np.empty_like(pwr)
+    acc = 0.0
+    one_m = 1.0 - alpha
+    for i in range(len(pwr)):
+        acc = alpha * acc + one_m * float(pwr[i])
+        env[i] = acc
+    rms = np.sqrt(env + 1e-12)
+    thresh = 0.22 - 0.08 * amt
+    over = np.maximum(0.0, rms - thresh)
+    gain = 1.0 / (1.0 + over * (2.5 * amt))
+    glued = arr * gain
+    # Subtle even-harmonic tape warmth (DC-removed)
+    warm = glued + (0.06 * amt) * (glued * np.abs(glued))
+    return warm - np.mean(warm, axis=1, keepdims=True)
