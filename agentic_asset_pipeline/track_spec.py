@@ -85,6 +85,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Export individual stems (drums, bass, pad, arp, lead, fx, reverb) into <out-dir>/stems/",
     )
     parser.add_argument(
+        "--viz",
+        action="store_true",
+        help="Also write a labelled spectrogram/section PNG (<name>_spectrogram.png) for visual QA",
+    )
+    parser.add_argument(
         "--dump-resolved",
         action="store_true",
         help="Write the generator-expanded spec next to the outputs for inspection and diffing",
@@ -117,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
     if res.get("stems"):
         print(f"Exported {len(res['stems'])} stems -> {Path(args.out_dir) / 'stems'}")
     stem = Path(args.track).name.replace(".track.json", "").replace(".json", "")
+    if args.viz:
+        from .visual_qa import render_spectrogram_png
+
+        png = Path(res["wav"]).with_name(Path(res["wav"]).stem + "_spectrogram.png")
+        render_spectrogram_png(res["wav"], png, timeline=res["timeline"], title=stem)
+        print(f"Wrote spectrogram -> {png}")
     if args.midi:
         mid_out = export_track_midi(args.track, Path(args.out_dir) / f"{stem}.mid")
         print(f"Exported Format-1 MIDI -> {mid_out}")

@@ -68,10 +68,32 @@ Key environment variables:
   - Per-instrument tone controls: `bus_filter: false` opts a note-based voice out of the one-shot bus filter envelope (which otherwise blooms only on the first note), `presence_hz`/`presence_gain`/`presence_q` apply a targeted peak-EQ lift, and `highpass_hz` rolls off sub energy that would steal headroom from a peak-normalising master.
   - Supports **explicit per-bar chord segmentation** (`[notes, root, startBar, endBar, gain?]`), **bar-specific bass/arp patterns** (`[bar, beat, semi, dur, gain]`), a dedicated **`patterns.rhythm`** voice slot, **per-section synth overrides for pad/arp/lead** (mirroring the existing drums/bass overrides, with matching GM program changes in the MIDI export) and **time-indexed DSP automation curves** (`dsp.<param>_curve` points interpolated per frame).
   - `meta.swing` sets an arrangement-wide default drum swing (0–0.45) that any section's own `drum_swing` overrides, so a groove does not have to repeat the value in every section.
+  - **One-shot event layer (`fx.events`)** for the moments the band template cannot express: a bell exactly on the final flash, a sub drop before a breakdown, a reverse swell into a downbeat. Voices: `bell`, `impact`, `riser`, `crash`, `sub_drop`, `tone_rise`, `swell` (anchored at its end) and the silent `marker`. Each event uses its own RNG, so adding one never changes the rest of the arrangement. Named events are exported as **sync markers** (`timeline["events"]`) for shaders/cameras and as MIDI marker meta events; tonal events also become an `fx_events` MIDI track. `post_fade: true` lets an event bypass `fx.fade_out_bar`.
+    ```json
+    "fx": {
+      "fade_out_bar": 32,
+      "events": [
+        { "bar": 32, "beat": 0.0, "voice": "marker", "name": "coda" },
+        { "bar": 35, "beat": 0.0, "voice": "bell", "name": "final", "notes": [86, 93, 74], "dur_beats": 7.0, "gain": 0.22, "post_fade": true }
+      ]
+    }
+    ```
+  - `--viz` additionally writes `<name>_spectrogram.png` (see `audio-viz` below).
+  - `sub_mix` (0..1) sets the sub-octave *mix* of `sub_pad`/`sub_bass`. `sub_octave` stays the integer octave count of `analog_lead`; before 0.3.0 a preset value of `1` turned every `sub_pad` into a pure sine one octave lower (affected `orbital_canticle`, `celestial_horizon`, `solstice_vector`).
   - Example:
     ```bash
     render-track tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
     render-track tracks/chronolattice.track.json --out-dir /tmp/out --ogg --midi --logic-midi
+    render-track tracks/orbital_canticle.track.json --out-dir /tmp/out --viz
+    ```
+- **`visual_qa.py`** (CLI: `audio-viz` – Visual Audio QA for agents that cannot listen):
+  - Renders a labelled PNG per WAV: log-frequency spectrogram, section boundaries and named sync events from the timeline, short-term loudness, and a per-section table (level, crest, stereo width, band shares sub/low/mid/presence/air). Pure NumPy + zlib, no plotting dependency.
+  - `compare` measures a candidate against a reference **section by section** and lists readable findings beyond a dB tolerance (e.g. `I · IGNITION: mid -7.3 dB, width -0.18 vs reference`), optionally as a side-by-side PNG with a blue/red delta table; `--strict` returns exit code 1 for CI.
+  - Sections come from `timeline.sections` (or `acts`), from `--sections "0-16:I,16-32:II"` or fall back to quarters.
+  - Examples:
+    ```bash
+    audio-viz spectrogram /tmp/out/orbital_canticle.wav --timeline /tmp/out/orbital_canticle_timeline.json --out /tmp/out/spec.png
+    audio-viz compare reference.wav /tmp/out/orbital_canticle.wav --timeline /tmp/out/orbital_canticle_timeline.json --out /tmp/out/cmp.png
     ```
 - **`sequences.py`** (CLI: `sequence-gen` – Deterministic Pattern Generators):
   - Lets a composition declare *deterministic algorithms* instead of hand-placed notes across eight generator families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`, `euclidean`) filling the `lead`, `bass`, `arp`, `chords`, `rhythm`, and `dsp.*_curve` slots.
@@ -118,7 +140,7 @@ Key environment variables:
     ```
 - **`au_render.py` & `native/au_render_helper.c`** (CLI: `au-render` – Pillar 4: Offline AudioUnit Rendering):
   - Instantiates an installed music-device AudioUnit (Surge XT, Vital, Apple `DLSMusicDevice`) and renders it **offline** — no DAW, no GUI, no audio device, no SoundFont. MIDI is injected with `MusicDeviceMIDIEvent` and pulled with `AudioUnitRender` only.
-  - The ABI-sensitive part lives in C so struct layouts and property IDs come straight from the SDK headers; the helper is built on first use, cached beside the source, and run as a child process.
+  - The ABI-sensitive part lives in C so struct layouts and property IDs come straight from the SDK headers; the helper is built on first use into a user cache directory (`~/Library/Caches/agentic_asset_pipeline`, override with `AGENTIC_ASSET_CACHE`; rebuilt automatically when the C source changes) and run as a child process.
   - `spectral_profile()` reduces any render to a normalised 7-band vector plus crest and stereo correlation; `compare_voice_to_instrument()` reports the **L1 band distance** and the worst band, turning “does this timbre match that synth” into a measurement. The `synth_analog_lead` defaults were fitted this way to L1 0.068 of Surge XT while keeping stereo width (correlation +0.32) the reference does not have.
   - Skips cleanly (`MissingDependencyError` / `skipTest`) on non-macOS hosts or without an installed instrument.
   - Examples:

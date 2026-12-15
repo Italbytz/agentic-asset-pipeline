@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from .events import validate_events
 from .presets import resolve_instrument_presets
 from .sequences import SequenceError, chord_segments
 
@@ -345,6 +346,19 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 raise TrackSpecError(f"patterns.cc[{index}][2] must be MIDI CC 0..127")
             if isinstance(val, bool) or not isinstance(val, int) or not 0 <= val <= 127:
                 raise TrackSpecError(f"patterns.cc[{index}][3] must be CC value 0..127")
+    fx_spec = spec.get("fx", {})
+    if not isinstance(fx_spec, dict):
+        raise TrackSpecError("fx must be an object")
+    for key in ("impacts", "risers", "snare_rolls", "breath_bars", "final_kicks"):
+        if key in fx_spec:
+            vals = fx_spec[key]
+            if not isinstance(vals, list) or any(
+                isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < bars for v in vals
+            ):
+                raise TrackSpecError(f"fx.{key} must be an array of bar indices in [0, {bars})")
+    event_errors = validate_events(fx_spec.get("events"), bars, beats_per_bar)
+    if event_errors:
+        raise TrackSpecError("; ".join(event_errors))
     if "harmony" in spec:
         from .harmony import HarmonyPolicyError, enforce_harmony_policy
 

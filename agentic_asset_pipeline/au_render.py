@@ -26,7 +26,7 @@ The ABI-sensitive part (AudioComponent/AudioUnit structs, property IDs,
 ``native/au_render_helper.c`` so the compiler takes those layouts straight from the SDK
 headers. Reproducing them through a ctypes field list was attempted first and crashed inside
 Surge's importer, which is a poor failure mode for a pipeline. This module builds that helper
-on first use and caches the binary beside the source.
+on first use and caches the binary in a user cache directory (keyed by the source hash).
 
 Safety and scope
 ----------------
@@ -42,7 +42,9 @@ Safety and scope
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import wave
@@ -52,7 +54,26 @@ from typing import Any
 from .dependencies import MissingDependencyError
 
 _NATIVE_SOURCE = Path(__file__).resolve().parent / "native" / "au_render_helper.c"
-_NATIVE_BINARY = Path(__file__).resolve().parent / "native" / "au_render_helper"
+
+
+def _cache_dir() -> Path:
+    """User-writable cache for the compiled helper (site-packages is often read-only).
+
+    Override with ``AGENTIC_ASSET_CACHE``; defaults to ``~/Library/Caches/agentic_asset_pipeline``
+    on macOS and ``$XDG_CACHE_HOME`` / ``~/.cache`` elsewhere.
+    """
+    override = os.environ.get("AGENTIC_ASSET_CACHE")
+    if override:
+        return Path(override).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "agentic_asset_pipeline"
+    return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agentic_asset_pipeline"
+
+
+def _native_binary() -> Path:
+    """Binary path keyed by the source hash, so an updated helper source triggers a rebuild."""
+    digest = hashlib.sha256(_NATIVE_SOURCE.read_bytes()).hexdigest()[:12] if _NATIVE_SOURCE.is_file() else "missing"
+    return _cache_dir() / f"au_render_helper-{digest}"
 
 BAND_EDGES: tuple[tuple[float, float], ...] = (
     (100.0, 200.0),
@@ -70,7 +91,7 @@ class AudioUnitRenderError(RuntimeError):
 
 
 def native_helper(force_build: bool = False) -> Path:
-    """Return the compiled helper, building it once and caching it beside the source.
+    """Return the compiled helper, building it once into a user cache directory.
 
     The ABI-sensitive part of this pillar (AudioComponent/AudioUnit structs, property IDs,
     `MusicDeviceMIDIEvent`) lives in C so the compiler takes those layouts straight from the
@@ -83,15 +104,16 @@ def native_helper(force_build: bool = False) -> Path:
         )
     if not _NATIVE_SOURCE.is_file():
         raise AudioUnitRenderError(f"native helper source missing: {_NATIVE_SOURCE}")
-    if force_build or not _NATIVE_BINARY.is_file():
-        _NATIVE_BINARY.parent.mkdir(parents=True, exist_ok=True)
+    binary = _native_binary()
+    if force_build or not binary.is_file():
+        binary.parent.mkdir(parents=True, exist_ok=True)
         result = subprocess.run(
             [
                 "clang",
                 "-O2",
                 str(_NATIVE_SOURCE),
                 "-o",
-                str(_NATIVE_BINARY),
+                str(binary),
                 "-framework",
                 "AudioToolbox",
                 "-framework",
@@ -104,7 +126,7 @@ def native_helper(force_build: bool = False) -> Path:
             raise AudioUnitRenderError(
                 f"could not build {result.stderr.strip() or 'clang failed'}"
             )
-    return _NATIVE_BINARY
+    return binary
 
 
 def _run_helper(*args: str) -> str:

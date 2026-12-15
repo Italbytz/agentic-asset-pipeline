@@ -12,6 +12,7 @@ import numpy as np
 from . import dsp_mastering as dsp
 from . import sfz_sampler
 from .dependencies import find_executable, require_executable
+from .events import event_markers, render_events
 from .presets import resolve_instrument_presets
 from .sequences import chord_segments, expand_spec
 from .track_schema import (
@@ -205,6 +206,22 @@ def _build_drums(
                 kicks_rel.append(event_rel)
 
     return kicks_all, kicks_rel
+
+
+def _sub_mix(cfg: dict[str, Any]) -> float:
+    """Sub-octave *mix* (0..1) for `synth_sub_bass` voices (`sub_pad`, `sub_bass`).
+
+    `sub_octave` is an integer *octave count* for `analog_lead` (presets such as
+    `big_saw_bass` set it to 1). Reading that value as a mix turned every `sub_pad` into a pure
+    sine one octave lower. Use `sub_mix` for the mix; a legacy float `sub_octave` strictly
+    between 0 and 1 is still honoured.
+    """
+    if "sub_mix" in cfg:
+        return float(np.clip(float(cfg["sub_mix"]), 0.0, 1.0))
+    legacy = cfg.get("sub_octave", 0.0)
+    if isinstance(legacy, float) and 0.0 < legacy < 1.0:
+        return legacy
+    return 0.0
 
 
 def _apply_instrument_dsp(
@@ -408,6 +425,7 @@ def render_track_with_stems(
     arp = np.zeros((2, n_total), dtype=np.float64)
     lead = np.zeros((2, n_total), dtype=np.float64)
     fx = np.zeros((2, n_total), dtype=np.float64)
+    fx_post = np.zeros((2, n_total), dtype=np.float64)  # fx.events with post_fade: true
 
     drums_cfg = inst.get("drums", {})
     drum_style = drums_cfg.get("style", "four_on_the_floor")
@@ -523,6 +541,20 @@ def render_track_with_stems(
                     continue
                 riser = dsp.synth_riser(bar_dur, sr, rng)
                 dsp.place_stereo(fx, riser, rep_off + b_int * bar_dur, sr, gain=0.32)
+        # One-shot events (fx.events): own RNG per event, so the rest stays bit-identical
+        if not dry_preview and fx_cfg.get("events"):
+            render_events(
+                fx,
+                fx_cfg["events"],
+                bar_dur=bar_dur,
+                beat_sec=beat_sec,
+                time_offset=rep_off,
+                sr=sr,
+                seed=seed,
+                start_bar=render_start_bar,
+                end_bar=render_end_bar,
+                post_buf=fx_post,
+            )
 
         # Chords, Pad, Bass, Arp
         for segment in segments:
@@ -677,7 +709,7 @@ def render_track_with_stems(
                                 sr,
                                 warmth=0.05,
                                 release_s=0.3,
-                                sub_octave=float(bass_cfg.get("sub_octave", 0.0)),
+                                sub_octave=_sub_mix(bass_cfg),
                             )
                         dsp.place_stereo(bass, sig, b_start, sr, gain=bass_gain * cur_bass_g * 1.35)
                     else:
@@ -749,7 +781,7 @@ def render_track_with_stems(
                                     dur_s,
                                     sr,
                                     warmth=float(bass_cfg.get("warmth", 0.38)),
-                                    sub_octave=float(bass_cfg.get("sub_octave", 0.0)),
+                                    sub_octave=_sub_mix(bass_cfg),
                                 )
                             dt_h, g_h = _humanize_offsets(3, cur_bar, b_ev_idx, bass_hum)
                             dsp.place_stereo(
@@ -1142,6 +1174,19 @@ def render_track_with_stems(
         out_raw = out_raw * fade_env
         stems = {name: arr * fade_env for name, arr in stems.items()}
 
+    if np.any(fx_post):
+        if bars_range is not None:
+            post = fx_post[:, s0:s1]
+        elif is_loop and not dry_preview:
+            post = fx_post[:, n_loop : n_loop * 2]
+        else:
+            post = fx_post
+        post_ir = dsp.make_stereo_reverb_ir(sr, np.random.default_rng(seed + 1), length_s=2.6, rt60=2.4)
+        post_wet = np.stack([dsp.fft_convolve(post[ch], post_ir[ch]) for ch in range(2)])
+        post_mix = post + post_wet * float(dsp_cfg.get("post_fade_reverb_mix", 0.35))
+        out_raw = out_raw + post_mix
+        stems["fx"] = stems["fx"] + post_mix
+
     n_out = out_raw.shape[1]
     if bars_range is not None:
         t_out_frac = (((np.arange(n_out) / sr) + req_start * bar_dur) % loop_dur) / loop_dur if loop_dur else np.zeros(n_out)
@@ -1201,6 +1246,7 @@ def render_track_with_stems(
             for segment in segments
         ],
         "fx": fx_markers,
+        "events": event_markers(fx_cfg.get("events"), bar_dur, beat_sec),
         "automation": {
             key: dsp_cfg[key]
             for key in sorted(dsp_cfg)

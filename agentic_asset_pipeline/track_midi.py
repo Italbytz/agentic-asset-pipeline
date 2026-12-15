@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from . import midi_master
+from .events import DEFAULT_DUR_BEATS, DEFAULT_GAIN
 from .presets import resolve_instrument_presets
 from .sequences import chord_segments, expand_spec
 from .track_schema import (
@@ -384,7 +385,29 @@ def export_track_midi(
                 ch = 10
             tracks[tname].append((t_cc, bytes([0xB0 | ch, int(ctrl) & 0x7F, int(val) & 0x7F])))
 
+    # fx.events: tonal one-shots as a GM track, named events as MIDI marker meta events
+    event_programs = {"bell": 14, "tone_rise": 80}
+    fx_events = fx_cfg.get("events") or []
+    for ev in fx_events:
+        voice = str(ev.get("voice"))
+        if voice not in event_programs or not ev.get("notes"):
+            continue
+        t_ev = int(round((float(ev["bar"]) * beats_per_bar + float(ev.get("beat", 0.0))) * tpqn))
+        tracks.setdefault("fx_events", [])
+        tracks["fx_events"].append((t_ev, bytes([0xC0 | 15, event_programs[voice]])))
+        dur_t = max(10, int(round(float(ev.get("dur_beats", DEFAULT_DUR_BEATS[voice])) * tpqn)) - 10)
+        vel = max(1, min(127, int(round(60 + 100 * float(ev.get("gain", DEFAULT_GAIN[voice]))))))
+        for n in ev["notes"]:
+            add_note("fx_events", 15, t_ev, dur_t, int(n), vel)
+
     track_order = [name for name, evs in tracks.items() if _has_notes(evs)]
+    if track_order:
+        for ev in fx_events:
+            if not ev.get("name"):
+                continue
+            t_mk = int(round((float(ev["bar"]) * beats_per_bar + float(ev.get("beat", 0.0))) * tpqn))
+            text = str(ev["name"]).encode("ascii", errors="replace")
+            tracks[track_order[0]].append((t_mk, b"\xFF\x06" + midi_master._encode_vlq(len(text)) + text))
     encoded_tracks = [
         _encode_midi_track(
             name,

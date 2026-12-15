@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.3.0
+
+### Added
+- **`fx.events` one-shot event layer** (`events.py`): `bell`, `impact`, `riser`, `crash`, `sub_drop`, `tone_rise`, `swell` and the silent `marker` at explicit bar/beat positions, each with its own RNG (adding an event never changes the rest of the arrangement). Named events become sync markers in `timeline["events"]` and MIDI marker meta events; tonal events are exported as an `fx_events` MIDI track. `post_fade: true` bypasses `fx.fade_out_bar`.
+- **Visual audio QA** (`visual_qa.py`, CLI `audio-viz`): labelled spectrogram/loudness/section PNGs and a section-by-section reference comparison with readable findings and an optional side-by-side delta PNG. Pure NumPy + zlib.
+- `render-track --viz` writes `<name>_spectrogram.png` next to the render.
+- Schema validation for `fx` bar lists (`impacts`, `risers`, `snare_rolls`, `breath_bars`, `final_kicks`) and `fx.events`.
+
+### Fixed
+- `sub_pad`/`sub_bass` read the integer octave count `sub_octave` (set to `1` by `big_saw_bass`) as a 0..1 mix and rendered a pure sine one octave lower. New key `sub_mix`; legacy float `sub_octave` in (0, 1) is still honoured. Re-rendered `orbital_canticle`, `celestial_horizon` and `solstice_vector` examples.
+- The AudioUnit helper source (`native/*.c`) was missing from the wheel, so `au-render` failed after `pip install`. The compiled helper now lives in a user cache directory (`AGENTIC_ASSET_CACHE`), keyed by the source hash, instead of beside the (often read-only) package source.
+
+### Changed
+- `orbital_canticle.track.json`: original pad/arp filter curves, quieter `sub_pad` sections, act markers and the final bell at 70 s (post-fade) — measurably closer to the demo original (`audio-viz compare`).
+- CI tests Python 3.13 as advertised in the classifiers.
