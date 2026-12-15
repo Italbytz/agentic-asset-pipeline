@@ -38,6 +38,16 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `outrun_horizon.ogg` | [`outrun_horizon.track.json`](../../tracks/outrun_horizon.track.json) | `render-track` (Pure Python DSP) |
 | `solstice_vector.ogg` | [`solstice_vector.track.json`](../../tracks/solstice_vector.track.json) | `render-track` (Pure Python DSP) |
 
+### Radio-Length Instrumentals (~3 min, `loop: false`)
+
+Full multi-act arrangements using `free_tracks`, bar automation, `sections[].transpose`, `meta.tempo_map`, and `fx.events`:
+
+| Preview (`.ogg`) | Single Source of Truth | Workflow |
+|---|---|---|
+| `aether_protocol_trance.ogg` | [`aether_protocol_trance.track.json`](../../tracks/aether_protocol_trance.track.json) | `render-track` (Pure Python DSP) — Progressive Trance (`3:14`, 130 BPM, F#m → G#m) |
+| `neon_horizon_synthwave.ogg` | [`neon_horizon_synthwave.track.json`](../../tracks/neon_horizon_synthwave.track.json) | `render-track` (Pure Python DSP) — Melodic Synthwave (`3:14`, 120 BPM, Am → Bm) |
+| `velvet_circuit_electrofunk.ogg` | [`velvet_circuit_electrofunk.track.json`](../../tracks/velvet_circuit_electrofunk.track.json) | `render-track` (Pure Python DSP) — Electro-Funk (`3:12`, 116 BPM, Em → F#m) |
+
 ### Classical Arrangements (`midi-master` — FluidSynth + `GeneralUser-GS.sf2`)
 
 Derived from public-domain and Creative Commons scores of the [Mutopia Project](https://www.mutopiaproject.org/):
