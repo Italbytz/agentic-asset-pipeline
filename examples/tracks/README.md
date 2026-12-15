@@ -45,6 +45,7 @@ Full multi-act arrangements using `free_tracks`, bar automation, `sections[].tra
 | Preview (`.ogg`) | Single Source of Truth | Workflow |
 |---|---|---|
 | `aether_protocol_trance.ogg` | [`aether_protocol_trance.track.json`](../../tracks/aether_protocol_trance.track.json) | `render-track` (Pure Python DSP) — Progressive Trance (`3:14`, 130 BPM, F#m → G#m) |
+| `cobalt_drift_dnb.ogg` | [`cobalt_drift_dnb.track.json`](../../tracks/cobalt_drift_dnb.track.json) | `render-track` (Pure Python DSP) — Liquid Drum & Bass (`2:59`, 172 BPM, Fm → Gm, `breakbeat` slicer) |
 | `neon_horizon_synthwave.ogg` | [`neon_horizon_synthwave.track.json`](../../tracks/neon_horizon_synthwave.track.json) | `render-track` (Pure Python DSP) — Melodic Synthwave (`3:14`, 120 BPM, Am → Bm) |
 | `velvet_circuit_electrofunk.ogg` | [`velvet_circuit_electrofunk.track.json`](../../tracks/velvet_circuit_electrofunk.track.json) | `render-track` (Pure Python DSP) — Electro-Funk (`3:12`, 116 BPM, Em → F#m) |
 
