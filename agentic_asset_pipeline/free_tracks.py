@@ -14,12 +14,21 @@ with their own synth parameters, insert DSP and sends::
         "fx": {"cutoff_hz": 2400, "chorus_voices": 4},          # insert DSP (same keys as instruments)
         "gain": 0.3, "pan": -0.2,
         "reverb_send": 0.4, "delay_send": 0.0, "duck": 0.5,     # sidechain amount 0..1
-        "gm_program": 48                       # MIDI export
+        "gm_program": 48,                      # MIDI export
+        "automation": {                        # time-varying, positions in bars (tempo-map aware)
+          "gain": [[16, 0.0], [20, 1.0]],      #   fader multiplier 0..4 (pre-send)
+          "cutoff_hz": [[16, 600], [24, 4000]],#   time-varying low-pass (after `fx`)
+          "pan": [[16, -0.6], [24, 0.6]],      #   balance on top of the static pan
+          "reverb_send": [[28, 0.4], [32, 1.2]]
+        },
+        "harmony": "check",                    # or "ignore"; optional "harmony_limits"
+        "harmony_limits": {"max_outside_chord_rate": 0.3}
       }
     ]
 
 Notes may contain generator declarations (`{"gen": ...}`, slot `lead`, incl. `follow_chord`).
-`sections[].tracks` scales tracks per section: ``{"strings": 0.0}`` mutes them there.
+`sections[].tracks` scales tracks per section: ``{"strings": 0.0}`` mutes them there; the
+`automation` curves interpolate linearly between their points (held flat outside them).
 Each track uses its own RNG (seeded from `meta.seed` and its name), so adding a track never
 changes the rest of the arrangement.
 """
@@ -183,6 +192,19 @@ def validate_tracks(tracks: Any, bars: int, beats_per_bar: float) -> list[str]:
             g = tr["gm_program"]
             if isinstance(g, bool) or not isinstance(g, int) or not 0 <= g <= 127:
                 errors.append(f"{path}.gm_program must be 0..127")
+        errors.extend(_validate_automation(tr.get("automation"), path, bars))
+        if tr.get("harmony", "check") not in ("check", "ignore"):
+            errors.append(f"{path}.harmony must be 'check' or 'ignore'")
+        limits = tr.get("harmony_limits")
+        if limits is not None:
+            if not isinstance(limits, dict):
+                errors.append(f"{path}.harmony_limits must be an object")
+            else:
+                for key, value in limits.items():
+                    if key not in TRACK_HARMONY_LIMITS:
+                        errors.append(f"{path}.harmony_limits.{key} must be one of {sorted(TRACK_HARMONY_LIMITS)}")
+                    elif isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= float(value) <= 1.0:
+                        errors.append(f"{path}.harmony_limits.{key} must be a rate in [0, 1]")
         notes = tr.get("notes")
         if not isinstance(notes, list):
             errors.append(f"{path}.notes must be an array")
@@ -203,6 +225,51 @@ def validate_tracks(tracks: Any, bars: int, beats_per_bar: float) -> list[str]:
             if len(ev) == 5 and (not isinstance(ev[4], (int, float)) or not 1 <= float(ev[4]) <= 127):
                 errors.append(f"{path}.notes[{j}][4] velocity must be 1..127")
     return errors
+
+
+AUTOMATION_RANGES = {"gain": (0.0, 4.0), "pan": (-1.0, 1.0), "cutoff_hz": (20.0, 20000.0), "reverb_send": (0.0, 2.0)}
+TRACK_HARMONY_LIMITS = ("max_outside_scale_rate", "max_outside_chord_rate", "max_strong_beat_outside_chord_rate")
+
+
+def _validate_automation(automation: Any, path: str, bars: int) -> list[str]:
+    if automation is None:
+        return []
+    if not isinstance(automation, dict):
+        return [f"{path}.automation must be an object"]
+    errors: list[str] = []
+    for key, points in automation.items():
+        if key not in AUTOMATION_RANGES:
+            errors.append(f"{path}.automation.{key} must be one of {sorted(AUTOMATION_RANGES)}")
+            continue
+        lo, hi = AUTOMATION_RANGES[key]
+        if not isinstance(points, list) or not points:
+            errors.append(f"{path}.automation.{key} must be a non-empty array of [bar, value]")
+            continue
+        last = -1.0
+        for j, pt in enumerate(points):
+            ok = (
+                isinstance(pt, list) and len(pt) == 2
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in pt)
+            )
+            if not ok:
+                errors.append(f"{path}.automation.{key}[{j}] must be [bar, value]")
+                continue
+            if not 0.0 <= float(pt[0]) <= bars:
+                errors.append(f"{path}.automation.{key}[{j}] bar must be in [0, {bars}]")
+            if float(pt[0]) < last:
+                errors.append(f"{path}.automation.{key} bars must be non-decreasing")
+            last = float(pt[0])
+            if not lo <= float(pt[1]) <= hi:
+                errors.append(f"{path}.automation.{key}[{j}] value must be in [{lo:g}, {hi:g}]")
+    return errors
+
+
+def automation_values(points: list[list[float]], timebase: Any, t_loop: np.ndarray, key: str) -> np.ndarray:
+    """Sample a bar-positioned automation curve at the loop-relative times `t_loop` (seconds)."""
+    lo, hi = AUTOMATION_RANGES[key]
+    xs = np.array([timebase.note_time(float(b), 0.0) for b, _ in points], dtype=np.float64)
+    ys = np.array([float(v) for _, v in points], dtype=np.float64)
+    return np.clip(np.interp(t_loop, xs, ys), lo, hi)
 
 
 def section_gain(sections: list[dict[str, Any]], bar: int, name: str) -> float:

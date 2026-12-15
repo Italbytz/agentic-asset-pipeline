@@ -14,7 +14,7 @@ from . import dsp_mastering as dsp
 from . import sfz_sampler
 from .dependencies import find_executable, require_executable
 from .events import event_markers, render_events
-from .free_tracks import render_voice, section_gain, track_rng
+from .free_tracks import automation_values, render_voice, section_gain, track_rng
 from .presets import resolve_instrument_presets
 from .sequences import chord_segments, expand_spec
 from .timebase import Timebase, parse_tempo_map
@@ -1185,7 +1185,12 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         )
         send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08 + fx * 0.4
         for f_track in free_tracks:
-            send = send + track_bufs[str(f_track["name"])] * float(f_track.get("reverb_send", 0.3))
+            f_auto = f_track.get("automation") or {}
+            if "reverb_send" in f_auto:
+                f_send = automation_values(f_auto["reverb_send"], tb, _loop_times(ctx, n_total), "reverb_send")
+            else:
+                f_send = float(f_track.get("reverb_send", 0.3))
+            send = send + track_bufs[str(f_track["name"])] * f_send
         verb = np.stack([dsp.fft_convolve(send[ch], ir[ch]) for ch in range(2)]) * _auto(
             "reverb_mix_curve", float(dsp_cfg.get("reverb_mix", 0.45)), 0.0, 1.0
         )
@@ -1375,16 +1380,41 @@ def _stage_free_tracks(ctx: SimpleNamespace) -> None:
                 )
 
 
+def _loop_times(ctx: SimpleNamespace, n: int) -> np.ndarray:
+    """Loop-relative time (seconds) of every output sample, for bar-positioned automation."""
+    t = np.arange(n) / ctx.sr + ctx.render_origin_sec
+    return t % ctx.loop_dur if ctx.loop_dur > 0 else t
+
+
 def _stage_free_tracks_dsp(ctx: SimpleNamespace) -> None:
-    """Per-track insert DSP (`tracks[].fx`), using a private RNG per track."""
-    if ctx.dry_preview:
-        return
+    """Per-track insert DSP (`tracks[].fx`, private RNG) and `automation` (cutoff, gain, pan)."""
+    t_loop: np.ndarray | None = None
     for track in ctx.free_tracks:
         name = str(track["name"])
         fx_cfg = track.get("fx") or {}
-        if fx_cfg:
+        if fx_cfg and not ctx.dry_preview:
             rng = track_rng(ctx.seed + 1, name)
             ctx.track_bufs[name] = _apply_instrument_dsp(ctx.track_bufs[name], fx_cfg, ctx.sr, ctx.bpm, rng)
+        auto = track.get("automation") or {}
+        if not auto:
+            continue
+        buf = ctx.track_bufs[name]
+        if t_loop is None:
+            t_loop = _loop_times(ctx, buf.shape[1])
+        if "cutoff_hz" in auto and not ctx.dry_preview and np.any(buf):
+            pts = [
+                (rep * ctx.loop_dur - ctx.render_origin_sec + ctx.tb.note_time(float(bar), 0.0), float(hz))
+                for rep in range(ctx.reps)
+                for bar, hz in auto["cutoff_hz"]
+            ]
+            lpf = dsp.lowpass_fn(pts, order=2.0)
+            buf = np.stack([dsp.stft_filter(buf[ch], ctx.sr, lpf) for ch in range(2)])
+        if "gain" in auto:
+            buf = buf * automation_values(auto["gain"], ctx.tb, t_loop, "gain")
+        if "pan" in auto:
+            ang = (automation_values(auto["pan"], ctx.tb, t_loop, "pan") + 1.0) * np.pi / 4.0
+            buf = np.stack([buf[0] * np.cos(ang), buf[1] * np.sin(ang)]) * np.sqrt(2.0)
+        ctx.track_bufs[name] = buf
 
 
 def render_track_with_stems(

@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from agentic_asset_pipeline.free_tracks import render_voice, track_rng, validate_tracks
+from agentic_asset_pipeline.harmony import analyze_harmony
 from agentic_asset_pipeline.sequences import expand_spec
 from agentic_asset_pipeline.timebase import Timebase, parse_tempo_map
 from agentic_asset_pipeline.track_midi import export_track_midi
@@ -204,6 +205,73 @@ class TestFreeTracks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = export_track_midi(_write(spec, tmp), Path(tmp) / "x.mid").read_bytes()
         self.assertIn(b"strings", data)
+
+
+
+class TestTrackAutomationAndHarmony(unittest.TestCase):
+    def _spec_with(self, **extra) -> dict:
+        spec = _canticle()
+        track = copy.deepcopy(STRINGS)
+        track.pop("fx")
+        track["duck"] = 0.0
+        track.update(extra)
+        spec["tracks"] = [track]
+        return spec
+
+    def test_automation_validation(self) -> None:
+        errs = " | ".join(validate_tracks(
+            [{"name": "a", "synth": "sine", "notes": [],
+              "automation": {"volume": [[0, 1]], "gain": [[4, 1.0], [2, 0.5]], "pan": [[0, 3.0]], "cutoff_hz": []},
+              "harmony": "maybe", "harmony_limits": {"max_leap_semitones": 3}}],
+            bars=8, beats_per_bar=4.0))
+        for needle in ("automation.volume", "bars must be non-decreasing", "automation.pan[0] value",
+                       "automation.cutoff_hz must be a non-empty", "harmony must be 'check'", "harmony_limits.max_leap"):
+            self.assertIn(needle, errs)
+
+    def test_gain_pan_and_cutoff_automation(self) -> None:
+        bar = 2.0
+        plain = render_track_with_stems(self._spec_with(), sr=SR)[2]["track_strings"]
+        auto = render_track_with_stems(
+            self._spec_with(automation={"gain": [[16, 0.0], [17, 1.0]], "pan": [[0, -1.0]]}), sr=SR
+        )[2]["track_strings"]
+        early = slice(int(16.05 * bar * SR), int(16.2 * bar * SR))
+        late = slice(int(16.75 * bar * SR), int(16.9 * bar * SR))
+        ratio_plain = np.abs(plain[0, early]).mean() / np.abs(plain[0, late]).mean()
+        ratio_auto = np.abs(auto[0, early]).mean() / np.abs(auto[0, late]).mean()
+        self.assertLess(ratio_auto, 0.35 * ratio_plain, "gain ramps up from 0 at bar 16")
+        self.assertLess(float(np.max(np.abs(auto[1]))), 1e-6, "pan -1 leaves the right channel empty")
+
+        dark = render_track_with_stems(self._spec_with(automation={"cutoff_hz": [[0, 300.0]]}), sr=SR)[2]["track_strings"]
+        seg = slice(int(16.3 * bar * SR), int(16.9 * bar * SR))
+
+        def high_share(x: np.ndarray) -> float:
+            spec = np.abs(np.fft.rfft(x[0, seg])) ** 2
+            freqs = np.fft.rfftfreq(seg.stop - seg.start, 1 / SR)
+            return float(spec[freqs > 1500].sum() / spec.sum())
+
+        self.assertLess(high_share(dark), 0.1 * high_share(plain))
+
+    def test_harmony_checks_free_tracks(self) -> None:
+        spec = self._spec_with(notes=[[16, 0.0, 61, 2.0], [17, 0.0, 62, 2.0]])  # C# is outside D natural minor
+        spec["harmony"] = {"root": "D", "scale": "natural_minor", "policy": "guided"}
+        report = analyze_harmony(copy.deepcopy(spec))
+        self.assertEqual(report["tracks"]["strings"]["metrics"]["outside_scale_rate"], 0.5)
+        self.assertTrue(any(d["scope"] == "track:strings" for d in report["diagnostics"]))
+
+        strict = copy.deepcopy(spec)
+        strict["harmony"]["policy"] = "strict"
+        strict["harmony"]["limits"] = {"max_outside_scale_rate": 1.0, "max_outside_chord_rate": 1.0,
+                                       "max_strong_beat_outside_chord_rate": 1.0,
+                                       "max_leap_semitones": 24, "max_outside_chord_run": 99}
+        validate_track_spec(copy.deepcopy(strict))  # loose global limits also cover the track
+        strict["tracks"][0]["harmony_limits"] = {"max_outside_scale_rate": 0.0}
+        with self.assertRaises(TrackSpecError):
+            validate_track_spec(copy.deepcopy(strict))
+        strict["tracks"][0]["harmony_limits"] = {"max_outside_scale_rate": 0.5}
+        validate_track_spec(copy.deepcopy(strict))
+        strict["tracks"][0].pop("harmony_limits")
+        strict["tracks"][0]["harmony"] = "ignore"
+        self.assertNotIn("strings", analyze_harmony(copy.deepcopy(strict))["tracks"])
 
 
 if __name__ == "__main__":

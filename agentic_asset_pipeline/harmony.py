@@ -414,6 +414,48 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
             scope = _frame_scope(sections, int(notes[0]["bar"]), config)
             diagnostics.extend(_evaluate(frame_metrics, frame_limits, scope))
 
+    # Free tracks: scale/chord rates per track (polyphonic, so no leap metrics). Each track is
+    # judged against its own `harmony_limits` or, by default, the global rate limits.
+    track_reports: dict[str, Any] = {}
+    rate_keys = ("max_outside_scale_rate", "max_outside_chord_rate", "max_strong_beat_outside_chord_rate")
+    for track in spec.get("tracks") or []:
+        if not isinstance(track, dict) or track.get("harmony", "check") == "ignore":
+            continue
+        t_name = str(track.get("name", "track"))
+        t_notes = [ev for ev in track.get("notes") or [] if isinstance(ev, list) and len(ev) >= 4]
+        t_scale: list[dict[str, Any]] = []
+        t_chord: list[dict[str, Any]] = []
+        t_strong: list[dict[str, Any]] = []
+        for index, event in enumerate(t_notes):
+            bar, beat, pitch = int(event[0]), float(event[1]), int(event[2])
+            pc = pitch % 12
+            _root, t_scale_pcs, _limits = _frame_for_bar(bar)
+            chord_pcs = {note % 12 for note in _chord_for_bar(segments, bar)}
+            detail = {"index": index, "bar": bar, "beat": beat, "note": NOTE_CLASS_NAMES[pc], "midi": pitch}
+            if pc not in t_scale_pcs:
+                t_scale.append(detail)
+            if pc not in chord_pcs:
+                t_chord.append(detail)
+                if abs(beat % 2.0) < 1e-9:
+                    t_strong.append(detail)
+        t_count = len(t_notes)
+        t_metrics = {
+            "outside_scale_rate": _fraction(len(t_scale), t_count),
+            "outside_chord_rate": _fraction(len(t_chord), t_count),
+            "strong_beat_outside_chord_rate": _fraction(len(t_strong), t_count),
+        }
+        t_limits = {key: limits[key] for key in rate_keys if key in limits}
+        t_limits.update(track.get("harmony_limits") or {})
+        if policy != "off":
+            diagnostics.extend(_evaluate(t_metrics, t_limits, f"track:{t_name}"))
+        track_reports[t_name] = {
+            "note_count": t_count,
+            "metrics": t_metrics,
+            "limits": t_limits,
+            "outside_scale": t_scale,
+            "outside_chord": t_chord,
+        }
+
     return {
         "enabled": True,
         "policy": policy,
@@ -448,6 +490,7 @@ def analyze_harmony(spec: dict[str, Any]) -> dict[str, Any]:
             for i, section in enumerate(sections)
         ],
         "structure": structure,
+        "tracks": track_reports,
         "diagnostics": diagnostics,
         "passed": not diagnostics,
     }
@@ -500,6 +543,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  Identical lead run:  {st['max_identical_lead_run']} bar(s)")
             for sdiag in st.get("diagnostics", []):
                 print(f"  [STRUCTURE] {sdiag['message']}")
+        for t_name, t_rep in report.get("tracks", {}).items():
+            t_m = t_rep["metrics"]
+            print(
+                f"  Track {t_name}: {t_rep['note_count']} notes, outside scale {t_m['outside_scale_rate']:.1%}, "
+                f"outside chord {t_m['outside_chord_rate']:.1%}, strong-beat outside {t_m['strong_beat_outside_chord_rate']:.1%}"
+            )
         if report["diagnostics"]:
             for diagnostic in report["diagnostics"]:
                 print(f"  [{diagnostic['severity'].upper()}] {diagnostic['message']}")

@@ -4,6 +4,8 @@
 
 ### Added
 - **Free tracks** (`tracks`, module `free_tracks.py`): any number of note tracks with any of 14 synths, synth `params`, insert `fx`, reverb/delay sends, sidechain `duck`, per-section gains (`sections[].tracks`), own stems (`track_<name>`), MIDI tracks with `gm_program`, generator support and `timeline["tracks"]`. Each track uses a private RNG, so the band stays bit-identical.
+- Free-track `automation`: bar-positioned `gain`, `cutoff_hz`, `pan` and `reverb_send` curves.
+- `harmony-check` analyses free tracks too (outside-scale/-chord/strong-beat rates per track, diagnostics scoped `track:<name>`, `harmony: "ignore"`, per-track `harmony_limits`).
 - **Tempo changes** (`meta.tempo_map`, module `timebase.py`): step changes at bar boundaries, integrated note durations across changes, `timeline["tempo"]`, MIDI tempo meta events.
 - **Key changes**: `sections[].transpose` (applied during `expand_spec`, idempotent, provenance in `transpositions`; harmony roots follow) and `sections[].key` (MIDI key signature).
 - New example `tracks/canticle_ascension.track.json` combining free tracks, a key change D minor -> E minor, a tempo map with ritardando and `fx.events`.
