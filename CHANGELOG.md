@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+- **Free tracks** (`tracks`, module `free_tracks.py`): any number of note tracks with any of 14 synths, synth `params`, insert `fx`, reverb/delay sends, sidechain `duck`, per-section gains (`sections[].tracks`), own stems (`track_<name>`), MIDI tracks with `gm_program`, generator support and `timeline["tracks"]`. Each track uses a private RNG, so the band stays bit-identical.
+- **Tempo changes** (`meta.tempo_map`, module `timebase.py`): step changes at bar boundaries, integrated note durations across changes, `timeline["tempo"]`, MIDI tempo meta events.
+- **Key changes**: `sections[].transpose` (applied during `expand_spec`, idempotent, provenance in `transpositions`; harmony roots follow) and `sections[].key` (MIDI key signature).
+- New example `tracks/canticle_ascension.track.json` combining free tracks, a key change D minor -> E minor, a tempo map with ritardando and `fx.events`.
+
+### Changed
+- `render_track_with_stems` is split into stage functions (`_stage_drums`, `_stage_fx`, `_stage_harmony`, `_stage_lead`, `_stage_extra_tracks`, `_stage_free_tracks`, `_stage_bus_dsp`, `_stage_free_tracks_dsp`, `_stage_mixdown`). Verified with a golden master over all 33 bundled tracks (audio, stems, timeline, MIDI): bit-identical.
+
 ## 0.3.0
 
 ### Added

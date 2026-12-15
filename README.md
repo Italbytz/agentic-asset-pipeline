@@ -78,6 +78,16 @@ Key environment variables:
       ]
     }
     ```
+  - **Free tracks (`tracks`)** beyond the five band roles: any number of note tracks, each with any synth (`sine`, `supersaw`, `polyblep_saw`, `polyblep_pulse`, `analog_lead`, `fm_lead`, `fm_voice`, `pluck`, `karplus_strong`, `mallet`, `drawbar_organ`, `sub_bass`, `bell`, `sfz`), synth `params` (every keyword the synth function accepts; unknown keys are rejected), insert `fx` (same keys as instruments: filter, chorus, drive, presence, highpass, own reverb), `gain`/`pan`, `reverb_send`, `delay_send`, sidechain `duck` and a `gm_program` for the MIDI export. Notes are `[bar, beat, note, durBeats(, velocity)]` or generator declarations (slot `lead`, incl. `follow_chord`). `sections[].tracks` scales or mutes tracks per section. Each track renders on its own stem (`track_<name>`) with its own RNG, so adding a track leaves the band bit-identical; note onsets appear in `timeline["tracks"]`.
+    ```json
+    "tracks": [
+      { "name": "strings", "synth": "supersaw", "gain": 0.2, "reverb_send": 0.5, "duck": 0.35, "gm_program": 49,
+        "params": { "amp_attack_s": 0.6, "amp_release_s": 1.0 }, "fx": { "cutoff_hz": 2600 },
+        "notes": [[0, 0.0, 69, 8.0], [2, 0.0, 70, 8.0]] }
+    ]
+    ```
+  - **Tempo changes (`meta.tempo_map`)**: `[[bar, bpm], ...]` step changes at bar boundaries (bar 0 defaults to `meta.bpm`; use several steps for a ritardando). Notes tied over a change are integrated correctly; timeline times, sections, events and kicks follow the map, `timeline["tempo"]` lists the segments, and the MIDI export writes tempo meta events. Tempo-synced effect times (ping-pong delay, LFO rates) use `meta.bpm`.
+  - **Key changes (`sections[].transpose`, `sections[].key`)**: `transpose` (semitones, −24..24) modulates a section without rewriting notes — chords (split at the section boundary), lead, `extra_tracks`, free `tracks` and tonal `fx.events` are shifted during expansion, bass/arp follow the chord root, and an active `harmony` policy moves the section's root along. `key` (e.g. `"E minor"`) is exported as a MIDI key-signature event. See [`tracks/canticle_ascension.track.json`](tracks/canticle_ascension.track.json) for all three in one piece.
   - `--viz` additionally writes `<name>_spectrogram.png` (see `audio-viz` below).
   - `sub_mix` (0..1) sets the sub-octave *mix* of `sub_pad`/`sub_bass`. `sub_octave` stays the integer octave count of `analog_lead`; before 0.3.0 a preset value of `1` turned every `sub_pad` into a pure sine one octave lower (affected `orbital_canticle`, `celestial_horizon`, `solstice_vector`).
   - Example:

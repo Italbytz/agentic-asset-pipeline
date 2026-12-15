@@ -26,6 +26,7 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `arcade_outrun_synthwave.ogg` | [`arcade_outrun_synthwave.track.json`](../../tracks/arcade_outrun_synthwave.track.json) | `render-track` (Pure Python DSP) |
 | `arcade_toybox_marimba.ogg` | [`arcade_toybox_marimba.track.json`](../../tracks/arcade_toybox_marimba.track.json) | `render-track` (Pure Python DSP) |
 | `arcade_turbo_dnb.ogg` | [`arcade_turbo_dnb.track.json`](../../tracks/arcade_turbo_dnb.track.json) | `render-track` (Pure Python DSP) |
+| `canticle_ascension.ogg` | [`canticle_ascension.track.json`](../../tracks/canticle_ascension.track.json) | `render-track` (Pure Python DSP) — free tracks, key change, tempo map |
 | `celestial_horizon.ogg` | [`celestial_horizon.track.json`](../../tracks/celestial_horizon.track.json) | `render-track` (Pure Python DSP) |
 | `chronolattice.ogg` | [`chronolattice.track.json`](../../tracks/chronolattice.track.json) | `render-track` (Pure Python DSP) |
 | `cinquillo_engine.ogg` | [`cinquillo_engine.track.json`](../../tracks/cinquillo_engine.track.json) | `render-track` (Pure Python DSP) |
