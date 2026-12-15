@@ -2265,6 +2265,54 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertIn("snares", tl)
             self.assertIn("hats", tl)
 
+    def test_godot_shot_qa_analyze_and_compare_shots(self) -> None:
+        from agentic_asset_pipeline import qa, visual_qa
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            h, w = 32, 32
+
+            black = np.zeros((h, w, 3), dtype=np.uint8)
+            p_black = tmp_p / "shot_black.png"
+            visual_qa.write_png(p_black, black)
+
+            xs = np.linspace(40, 220, w, dtype=np.uint8)
+            grad_a = np.zeros((h, w, 3), dtype=np.uint8)
+            grad_a[:, :, 0] = xs[None, :]
+            grad_a[:, :, 1] = xs[:, None]
+            grad_a[:, :, 2] = 120
+            p_a1 = tmp_p / "shot_a1.png"
+            p_a2 = tmp_p / "shot_a2.png"
+            visual_qa.write_png(p_a1, grad_a)
+            visual_qa.write_png(p_a2, grad_a)
+
+            grad_b = grad_a.copy()
+            grad_b[:, :, 0] = 255 - grad_a[:, :, 0]
+            grad_b[:, :, 2] = 200
+            p_b = tmp_p / "shot_b.png"
+            visual_qa.write_png(p_b, grad_b)
+
+            res_black = qa.analyze_shot(p_black)
+            self.assertFalse(res_black["passed"])
+            self.assertGreater(res_black["black_crush_pct"], 50.0)
+
+            res_a = qa.analyze_shot(p_a1)
+            self.assertTrue(res_a["passed"])
+            self.assertGreater(res_a["contrast_std"], 0.1)
+
+            cmp_stagnant = qa.compare_shots([p_a1, p_a2])
+            self.assertFalse(cmp_stagnant["passed"])
+            self.assertEqual(cmp_stagnant["stagnant_count"], 1)
+            self.assertTrue(cmp_stagnant["transitions"][0]["stagnant"])
+
+            cmp_diff = qa.compare_shots([p_a1, p_b])
+            self.assertTrue(cmp_diff["passed"])
+            self.assertEqual(cmp_diff["stagnant_count"], 0)
+            self.assertGreater(cmp_diff["transitions"][0]["diff_rms"], 0.1)
+
+            self.assertEqual(qa.main(["--analyze", str(p_a1), str(p_b), "--json"]), 0)
+            self.assertEqual(qa.main(["--analyze", str(p_a1), str(p_a2), "--json"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,13 +9,19 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
-from collections.abc import Generator
+import zlib
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 from .dependencies import require_executable
 
@@ -272,19 +278,196 @@ def capture_gallery(
     return results
 
 
+def _paeth(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def read_png_rgb(path: str | Path) -> np.ndarray:
+    """Decode an 8-bit RGB/RGBA/Grayscale PNG into `(H, W, 3)` float64 in `[0, 1]`."""
+    raw = Path(path).read_bytes()
+    if raw[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"Not a PNG file: {path}")
+    pos = 8
+    width = height = bit_depth = color_type = 0
+    idat_parts: list[bytes] = []
+    while pos < len(raw):
+        length = struct.unpack(">I", raw[pos : pos + 4])[0]
+        ctype = raw[pos + 4 : pos + 8]
+        chunk = raw[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            width, height, bit_depth, color_type = struct.unpack(">IIBB", chunk[:10])
+        elif ctype == b"IDAT":
+            idat_parts.append(chunk)
+        elif ctype == b"IEND":
+            break
+    if bit_depth != 8 or color_type not in (0, 2, 6):
+        raise ValueError(f"Unsupported PNG format (bit_depth={bit_depth}, color_type={color_type})")
+    channels = {0: 1, 2: 3, 6: 4}[color_type]
+    stride = width * channels
+    decompressed = zlib.decompress(b"".join(idat_parts))
+    rows = np.empty((height, stride), dtype=np.uint8)
+    bpp = channels
+    in_pos = 0
+    for y in range(height):
+        flt = decompressed[in_pos]
+        in_pos += 1
+        scan = bytearray(decompressed[in_pos : in_pos + stride])
+        in_pos += stride
+        prev = rows[y - 1] if y > 0 else None
+        if flt == 1:
+            for x in range(bpp, stride):
+                scan[x] = (scan[x] + scan[x - bpp]) & 0xFF
+        elif flt == 2 and prev is not None:
+            for x in range(stride):
+                scan[x] = (scan[x] + int(prev[x])) & 0xFF
+        elif flt == 3:
+            for x in range(stride):
+                left = scan[x - bpp] if x >= bpp else 0
+                up = int(prev[x]) if prev is not None else 0
+                scan[x] = (scan[x] + ((left + up) >> 1)) & 0xFF
+        elif flt == 4:
+            for x in range(stride):
+                left = scan[x - bpp] if x >= bpp else 0
+                up = int(prev[x]) if prev is not None else 0
+                up_left = int(prev[x - bpp]) if (prev is not None and x >= bpp) else 0
+                scan[x] = (scan[x] + _paeth(left, up, up_left)) & 0xFF
+        rows[y] = np.frombuffer(scan, dtype=np.uint8)
+    img = rows.reshape(height, width, channels)
+    if channels == 1:
+        img = np.repeat(img, 3, axis=2)
+    elif channels == 4:
+        img = img[:, :, :3]
+    return img.astype(np.float64) / 255.0
+
+
+def analyze_shot(path: str | Path) -> dict[str, Any]:
+    """Compute luma, contrast, black-crush, white-clip, and saturation metrics for a PNG."""
+    rgb = read_png_rgb(path)
+    luma = 0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]
+    mx = np.max(rgb, axis=2)
+    mn = np.min(rgb, axis=2)
+    sat = np.where(mx > 1e-6, (mx - mn) / np.maximum(mx, 1e-6), 0.0)
+
+    mean_luma = round(float(np.mean(luma)), 4)
+    contrast_std = round(float(np.std(luma)), 4)
+    black_crush_pct = round(float(np.mean(luma < 0.02) * 100.0), 2)
+    white_clip_pct = round(float(np.mean(luma > 0.98) * 100.0), 2)
+    saturation_mean = round(float(np.mean(sat)), 4)
+
+    findings: list[dict[str, str]] = []
+    if mean_luma < 0.015 and contrast_std < 0.01:
+        findings.append({"severity": "error", "code": "blank_or_black_frame", "message": f"Frame is near-black (mean_luma={mean_luma})"})
+    elif contrast_std < 0.015:
+        findings.append({"severity": "warning", "code": "low_contrast", "message": f"Very flat frame contrast (std={contrast_std})"})
+    if white_clip_pct > 25.0:
+        findings.append({"severity": "warning", "code": "white_clipping", "message": f"{white_clip_pct}% of pixels near white (>0.98)"})
+
+    return {
+        "file": str(path),
+        "width": int(rgb.shape[1]),
+        "height": int(rgb.shape[0]),
+        "mean_luma": mean_luma,
+        "contrast_std": contrast_std,
+        "black_crush_pct": black_crush_pct,
+        "white_clip_pct": white_clip_pct,
+        "saturation_mean": saturation_mean,
+        "findings": findings,
+        "passed": not any(f["severity"] == "error" for f in findings),
+    }
+
+
+def compare_shots(paths: Sequence[str | Path], min_diff_rms: float = 0.015) -> dict[str, Any]:
+    """Analyze multiple PNG screenshots and check consecutive pairs for visual progression."""
+    shot_reports = [analyze_shot(p) for p in paths]
+    images = [read_png_rgb(p) for p in paths]
+    diffs: list[dict[str, Any]] = []
+    for idx in range(len(images) - 1):
+        a, b = images[idx], images[idx + 1]
+        if a.shape != b.shape:
+            diffs.append({
+                "from": str(paths[idx]),
+                "to": str(paths[idx + 1]),
+                "shape_mismatch": True,
+                "diff_rms": 1.0,
+                "changed_pct": 100.0,
+                "stagnant": False,
+            })
+            continue
+        delta = np.abs(b - a)
+        diff_rms = round(float(np.sqrt(np.mean(delta ** 2))), 4)
+        changed_pct = round(float(np.mean(np.max(delta, axis=2) > 0.03) * 100.0), 2)
+        diffs.append({
+            "from": str(paths[idx]),
+            "to": str(paths[idx + 1]),
+            "shape_mismatch": False,
+            "diff_rms": diff_rms,
+            "changed_pct": changed_pct,
+            "stagnant": diff_rms < float(min_diff_rms),
+        })
+
+    stagnant_pairs = [d for d in diffs if d["stagnant"]]
+    passed = all(s["passed"] for s in shot_reports) and not stagnant_pairs
+    return {
+        "shots": shot_reports,
+        "transitions": diffs,
+        "stagnant_count": len(stagnant_pairs),
+        "passed": passed,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Godot --shot QA, video, and gallery capture.")
+    parser = argparse.ArgumentParser(description="Godot --shot QA, video, multi-shot diff, and gallery capture.")
     parser.add_argument("--project", default=".", help="Path to Godot project directory (default: .)")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--scene", help="Single scene res:// path to capture (e.g. res://main.tscn)")
     mode.add_argument("--gallery", action="store_true", help="Capture all entries/*/main.tscn")
-    parser.add_argument("--out", required=True, help="Output PNG/video file (--scene) or directory (--gallery)")
+    mode.add_argument("--analyze", nargs="+", metavar="PNG", help="Analyze 1+ PNG screenshots and consecutive-frame diffs")
+    parser.add_argument("--out", help="Output PNG/video file (--scene) or directory (--gallery / --times)")
     parser.add_argument("--wait", type=float, default=None, help="Seconds to wait before capture (default: 2.0 PNG, 0.0 video)")
+    parser.add_argument("--times", default=None, help="Comma-separated wait timestamps (e.g. 0.5,2.0,5.0) for multi-shot --scene capture")
+    parser.add_argument("--min-diff", type=float, default=0.015, help="Minimum RMS difference between consecutive shots (default: 0.015)")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output for --analyze")
     parser.add_argument("--duration", type=float, default=6.0, help="Video duration in seconds (default: 6.0)")
     parser.add_argument("--fps", type=int, default=60, help="Fixed FPS for video capture (default: 60)")
     parser.add_argument("--format", default="png", choices=("png", "mp4", "webm", "gif", "avi"), help="Gallery output format (default: png)")
     parser.add_argument("--godot", default=os.environ.get("GODOT_BIN", "godot"), help="Godot executable")
     args = parser.parse_args(argv)
+
+    if args.analyze:
+        report = compare_shots(args.analyze, min_diff_rms=args.min_diff)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            for s in report["shots"]:
+                print(f"  [{'OK' if s['passed'] else 'ERR'}] {Path(s['file']).name}: luma={s['mean_luma']} std={s['contrast_std']} crush={s['black_crush_pct']}%")
+            for tr in report["transitions"]:
+                flag = "STAGNANT" if tr["stagnant"] else "DIFF_OK"
+                print(f"  [{flag}] {Path(tr['from']).name} -> {Path(tr['to']).name}: rms={tr['diff_rms']} changed={tr['changed_pct']}%")
+        return 0 if report["passed"] else 1
+
+    if not args.out:
+        parser.error("--out is required for --scene and --gallery")
+
+    if args.scene and args.times:
+        times = [float(t.strip()) for t in args.times.split(",") if t.strip()]
+        out_dir = Path(args.out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        captured: list[Path] = []
+        for idx, wt in enumerate(times):
+            shot_p = out_dir / f"shot_{idx:02d}_{wt:.2f}s.png"
+            ok = capture_scene_shot(args.project, args.scene, shot_p, wait_sec=wt, godot_bin=args.godot)
+            print(f"  [{'OK' if ok else 'ERR'}] t={wt:.2f}s -> {shot_p}")
+            if not ok:
+                return 1
+            captured.append(shot_p)
+        report = compare_shots(captured, min_diff_rms=args.min_diff)
+        print(json.dumps(report, indent=2))
+        return 0 if report["passed"] else 1
 
     if args.gallery:
         wait_sec = args.wait if args.wait is not None else (0.0 if args.format != "png" else 2.0)
