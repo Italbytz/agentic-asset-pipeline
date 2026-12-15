@@ -97,6 +97,7 @@ def _build_drums(
     drums_cfg: dict[str, Any] | None = None,
     beats_per_bar: float = 4.0,
     timebase: Timebase | None = None,
+    drum_events_out: dict[str, list[float]] | None = None,
 ) -> tuple[list[float], list[float]]:
     """Populate 1 repetition of drums and return (all_kick_times, loop_kick_times).
 
@@ -197,6 +198,11 @@ def _build_drums(
             if voice == "kick":
                 kicks_all.append(event_abs)
                 kicks_rel.append(event_rel)
+            elif drum_events_out is not None:
+                if voice in ("snare", "clap", "rim"):
+                    drum_events_out.setdefault("snare", []).append(event_rel)
+                elif voice in ("hat_closed", "hat_open"):
+                    drum_events_out.setdefault("hat", []).append(event_rel)
 
         for ev_idx, event in enumerate(rhythm_by_bar.get(bar, ())):
             voice, beat, gain, pan = event
@@ -207,6 +213,11 @@ def _build_drums(
             if voice == "kick":
                 kicks_all.append(event_abs)
                 kicks_rel.append(event_rel)
+            elif drum_events_out is not None:
+                if voice in ("snare", "clap", "rim"):
+                    drum_events_out.setdefault("snare", []).append(event_rel)
+                elif voice in ("hat_closed", "hat_open"):
+                    drum_events_out.setdefault("hat", []).append(event_rel)
 
     return kicks_all, kicks_rel
 
@@ -402,6 +413,7 @@ def _stage_drums(ctx: SimpleNamespace) -> None:
     rng = ctx.rng
     sections = ctx.sections
     sr = ctx.sr
+    drum_events_rel: dict[str, list[float]] | None = {} if rep == reps - 1 else None
     k_all, k_rel = _build_drums(
         drums,
         drum_style,
@@ -420,14 +432,27 @@ def _stage_drums(ctx: SimpleNamespace) -> None:
         drums_cfg=drums_cfg,
         beats_per_bar=beats_per_bar,
         timebase=tb,
+        drum_events_out=drum_events_rel,
     )
     kick_times_all.extend(k_all)
     if rep == reps - 1:
+        t0_req, t1_req = tb.bar_start(req_start), tb.bar_start(req_end)
         kick_times_loop = [
-            round(t - tb.bar_start(req_start), 4)
+            round(t - t0_req, 4)
             for t in k_rel
-            if tb.bar_start(req_start) <= t < tb.bar_start(req_end)
+            if t0_req <= t < t1_req
         ]
+        assert drum_events_rel is not None
+        ctx.snare_times_loop = sorted(
+            round(t - t0_req, 4)
+            for t in drum_events_rel.get("snare", [])
+            if t0_req <= t < t1_req
+        )
+        ctx.hat_times_loop = sorted(
+            round(t - t0_req, 4)
+            for t in drum_events_rel.get("hat", [])
+            if t0_req <= t < t1_req
+        )
     ctx.kick_times_loop = kick_times_loop
 
 
@@ -1348,6 +1373,8 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         },
         "generations": spec.get("generations", []),
         "kicks": kick_times_loop,
+        "snares": getattr(ctx, "snare_times_loop", []),
+        "hats": getattr(ctx, "hat_times_loop", []),
         "lead": lead_events,
         "bands": bands,
     }

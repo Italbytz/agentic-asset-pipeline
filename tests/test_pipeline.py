@@ -2261,6 +2261,9 @@ class TestGodotAssetPipeline(unittest.TestCase):
             res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
             _, rendered = instrument_probe.read_wav_stereo(res["wav"])
             self.assertGreater(float(np.max(np.abs(rendered))), 0.05)
+            tl = json.loads(Path(res["timeline"]).read_text(encoding="utf-8"))
+            self.assertIn("snares", tl)
+            self.assertIn("hats", tl)
 
 
 if __name__ == "__main__":
