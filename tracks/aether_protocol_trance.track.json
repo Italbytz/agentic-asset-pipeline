@@ -46,7 +46,9 @@
     },
     "pad": {
       "preset": "warm_supersaw_pad",
-      "gain": 0.26
+      "gain": 0.26,
+      "phaser_mix": 0.24,
+      "phaser_rate_hz": 0.22
     },
     "arp": {
       "preset": "drop_saw_pluck",
@@ -10696,7 +10698,7 @@
   "tracks": [
     {
       "name": "trance_pad",
-      "synth": "supersaw",
+      "synth": "wavetable",
       "notes": [
         [
           0,
@@ -12884,14 +12886,22 @@
         ]
       ],
       "params": {
+        "voices": 3,
+        "detune_cents": 16.0,
+        "morph_pos": 0.18,
+        "morph_env": 0.55,
+        "morph_rate_hz": 0.3,
+        "morph_depth": 0.25,
         "amp_attack_s": 0.35,
         "amp_release_s": 0.75,
-        "stereo_spread": 0.8
+        "width": 0.85
       },
       "fx": {
-        "cutoff_hz": 2400.0
+        "cutoff_hz": 2400.0,
+        "phaser_mix": 0.32,
+        "phaser_rate_hz": 0.25
       },
-      "gain": 0.24,
+      "gain": 0.32,
       "pan": 0.0,
       "reverb_send": 0.45,
       "duck": 0.65,
@@ -13837,6 +13847,7 @@
     "reverb_mix": 0.34,
     "delay_mix": 0.18,
     "drive": 1.12,
-    "peak": 0.76
+    "peak": 0.76,
+    "glue": 0.35
   }
 }
