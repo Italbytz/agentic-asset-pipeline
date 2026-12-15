@@ -828,6 +828,8 @@ def _svf_channel(
             out[i] = v2
         elif mode == "bp":
             out[i] = v1_fb
+        elif mode == "notch":
+            out[i] = xn - k * v1_fb
         else:
             out[i] = xn - k * v1_fb - v2
     return out
@@ -846,8 +848,8 @@ def svf_filter(
 
     ``poles=1`` gives 12 dB/oct; ``poles=2`` cascades two stages for 24 dB/oct.
     """
-    if mode not in {"lp", "bp", "hp"}:
-        raise ValueError(f"Unsupported SVF mode {mode!r}; expected 'lp', 'bp', or 'hp'")
+    if mode not in {"lp", "bp", "hp", "notch"}:
+        raise ValueError(f"Unsupported SVF mode {mode!r}; expected 'lp', 'bp', 'hp', or 'notch'")
     arr = np.asarray(signal, dtype=np.float64)
     if arr.ndim not in (1, 2):
         raise ValueError(f"signal must be 1D or 2D, got shape {arr.shape}")
@@ -1233,6 +1235,22 @@ def pingpong_delay(
             tap_sig = _one_pole_hp(tap_sig, sr, hp)
         tap_sig = tap_sig * (0.0 if fb_k is None else fb_k)
         out[k % 2, shift:] += tap_sig[: n - shift]
+    return out
+
+
+def mono_below(signal: np.ndarray, sr: int, cutoff_hz: float = 120.0) -> np.ndarray:
+    """Sum stereo frequencies below ``cutoff_hz`` to mono while preserving stereo width above."""
+    arr = np.asarray(signal, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] == 0 or cutoff_hz <= 0.0:
+        return arr.copy()
+    low_l = _one_pole_lp(arr[0], sr, float(cutoff_hz))
+    low_r = _one_pole_lp(arr[1], sr, float(cutoff_hz))
+    low_mono = 0.5 * (low_l + low_r)
+    high_l = arr[0] - low_l
+    high_r = arr[1] - low_r
+    out = arr.copy()
+    out[0] = low_mono + high_l
+    out[1] = low_mono + high_r
     return out
 
 

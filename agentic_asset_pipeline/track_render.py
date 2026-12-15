@@ -338,6 +338,24 @@ def _apply_instrument_dsp(
             feedback=float(cfg.get("phaser_feedback", 0.25)),
         )
 
+    if float(cfg.get("mono_below_hz", 0.0)) > 0.0:
+        bus = dsp.mono_below(bus, sr, cutoff_hz=float(cfg["mono_below_hz"]))
+
+    delay_beats = float(cfg.get("delay_beats", 0.0))
+    delay_fb = float(cfg.get("delay_fb", 0.32))
+    delay_mix = float(cfg.get("delay_mix", 0.0))
+    if delay_beats > 0.0 and delay_mix > 0.0:
+        beat_sec = 60.0 / max(float(bpm), 1.0)
+        wet = dsp.pingpong_delay(
+            bus,
+            sr,
+            delay_s=beat_sec * delay_beats,
+            fb=delay_fb,
+            damp_hz=float(cfg["delay_damp_hz"]) if cfg.get("delay_damp_hz") is not None else None,
+            hp_hz=float(cfg["delay_hp_hz"]) if cfg.get("delay_hp_hz") is not None else None,
+        ) - bus
+        bus = bus + wet * delay_mix
+
     reverb_mix = float(cfg.get("reverb_mix", 0.0))
     if reverb_mix > 0.0:
         ir = dsp.make_stereo_reverb_ir(
@@ -413,7 +431,7 @@ def _stage_drums(ctx: SimpleNamespace) -> None:
     rng = ctx.rng
     sections = ctx.sections
     sr = ctx.sr
-    drum_events_rel: dict[str, list[float]] | None = {} if rep == reps - 1 else None
+    drum_events_rel: dict[str, list[float]] = {}
     k_all, k_rel = _build_drums(
         drums,
         drum_style,
@@ -435,6 +453,7 @@ def _stage_drums(ctx: SimpleNamespace) -> None:
         drum_events_out=drum_events_rel,
     )
     kick_times_all.extend(k_all)
+    ctx.snare_times_all.extend(rep_off + t for t in drum_events_rel.get("snare", []))
     if rep == reps - 1:
         t0_req, t1_req = tb.bar_start(req_start), tb.bar_start(req_end)
         kick_times_loop = [
@@ -1193,6 +1212,14 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
             depth=_auto("sidechain_depth_curve", float(dsp_cfg.get("sidechain_depth", 0.55)), 0.0, 0.95),
             release_rate=_auto("sidechain_release_curve", float(dsp_cfg.get("sidechain_release", 9.0)), 0.5, 60.0),
         )
+        snare_depth_default = float(dsp_cfg.get("sidechain_snare_depth", 0.0))
+        if snare_depth_default > 0.0 or dsp_cfg.get("sidechain_snare_depth_curve"):
+            duck = duck * dsp.sidechain_duck(
+                times,
+                ctx.snare_times_all,
+                depth=_auto("sidechain_snare_depth_curve", snare_depth_default, 0.0, 0.95),
+                release_rate=float(dsp_cfg.get("sidechain_snare_release", 14.0)),
+            )
 
         delay_beats = float(dsp_cfg.get("delay_beats", 0.75))
         delay_fb_default = float(dsp_cfg.get("delay_fb", 0.36))
@@ -1596,6 +1623,7 @@ def render_track_with_stems(
 
     kick_times_all: list[float] = []
     kick_times_loop: list[float] = []
+    snare_times_all: list[float] = []
     lead_events: list[dict[str, float | int]] = []
 
     ctx = SimpleNamespace(**locals())

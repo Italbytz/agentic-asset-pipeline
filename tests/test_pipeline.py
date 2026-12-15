@@ -477,7 +477,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertGreater(atten_db, 20.0)
 
         with self.assertRaises(ValueError):
-            dsp_mastering.svf_filter(mono, sr, 500.0, mode="notch")
+            dsp_mastering.svf_filter(mono, sr, 500.0, mode="invalid")
         with self.assertRaises(ValueError):
             dsp_mastering.svf_filter(mono, sr, np.ones(n - 1))
 
@@ -2312,6 +2312,73 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
             self.assertEqual(qa.main(["--analyze", str(p_a1), str(p_b), "--json"]), 0)
             self.assertEqual(qa.main(["--analyze", str(p_a1), str(p_a2), "--json"]), 1)
+
+    def test_dnb_edm_dsp_notch_mono_delay_and_snare_sidechain(self) -> None:
+        from agentic_asset_pipeline import dsp_mastering as dsp
+
+        sr = 44100
+        t = np.arange(sr // 2, dtype=np.float64) / sr
+        tone_1k = np.sin(2.0 * np.pi * 1000.0 * t)
+        notched = dsp.svf_filter(tone_1k, sr, cutoff_hz=1000.0, q=4.0, mode="notch")
+        self.assertLess(float(np.std(notched[sr // 8 :])), 0.15 * float(np.std(tone_1k)))
+
+        # Stereo signal: 50 Hz opposite phase (sub) + 2 kHz opposite phase (high)
+        sub_l = np.sin(2.0 * np.pi * 50.0 * t)
+        sub_r = -sub_l
+        hi_l = 0.5 * np.sin(2.0 * np.pi * 2000.0 * t)
+        hi_r = -hi_l
+        stereo = np.stack([sub_l + hi_l, sub_r + hi_r])
+        mono_sub = dsp.mono_below(stereo, sr, cutoff_hz=120.0)
+        # Sub energy is cancelled in L/R, high energy remains stereo-inverted
+        self.assertLess(float(np.std(mono_sub[0] - mono_sub[1])), float(np.std(stereo[0] - stereo[1])))
+
+        # End-to-end track render with notch, mono_below_hz, per-bus delay, and snare sidechain
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            spec = {
+                "meta": {"title": "dnb_dsp_test", "bpm": 172, "bars": 2, "seed": 1},
+                "instruments": {
+                    "drums": {"style": "none", "gain": 0.9},
+                    "bass": {
+                        "synth": "analog_lead",
+                        "gain": 0.7,
+                        "cutoff_hz": 900.0,
+                        "filter_mode": "notch",
+                        "q": 2.5,
+                        "lfo_to_cutoff": 400.0,
+                        "lfo_rate_beats": 2.0,
+                        "mono_below_hz": 120.0,
+                    },
+                    "pad": {
+                        "synth": "supersaw",
+                        "gain": 0.4,
+                        "delay_beats": 0.75,
+                        "delay_fb": 0.3,
+                        "delay_mix": 0.35,
+                    },
+                },
+                "patterns": {
+                    "rhythm": [
+                        [0, 0.0, "kick", 1.0, 0.0],
+                        [0, 1.0, "snare", 1.0, 0.0],
+                        [0, 2.5, "kick", 1.0, 0.0],
+                        [0, 3.0, "snare", 1.0, 0.0],
+                    ],
+                    "bass": [[0, 0.0, 36, 4.0, 100]],
+                    "chords": [[[48, 55, 60], 48, 0, 2]],
+                },
+                "dsp": {
+                    "sidechain_depth": 0.5,
+                    "sidechain_snare_depth": 0.65,
+                    "sidechain_snare_release": 14.0,
+                    "peak": 0.85,
+                },
+            }
+            spec_p = tmp_p / "dnb_test.track.json"
+            spec_p.write_text(json.dumps(spec), encoding="utf-8")
+            res = track_spec.render_track_file(str(spec_p), out_dir=str(tmp_p / "out"))
+            _, rendered = instrument_probe.read_wav_stereo(res["wav"])
+            self.assertGreater(float(np.max(np.abs(rendered))), 0.1)
 
 
 if __name__ == "__main__":
