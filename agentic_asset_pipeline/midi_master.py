@@ -228,9 +228,24 @@ def _split_conflicting_tracks(evs: list[dict]) -> list[list[dict]]:
     return [evs]
 
 
-def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2x: bool = True) -> dict:
+def master_midi(
+    mid_path: str,
+    out_dir: str,
+    sf2_path: str | None = None,
+    loop_2x: bool = True,
+    drive: float | None = None,
+    peak: float | None = None,
+) -> dict:
     if str(mid_path).lower().endswith(".json"):
+        import json
         from .track_midi import export_track_midi
+
+        with open(mid_path, "r", encoding="utf-8") as f:
+            spec_dsp = json.load(f).get("dsp", {})
+        if drive is None and "drive" in spec_dsp:
+            drive = float(spec_dsp["drive"])
+        if peak is None and "peak" in spec_dsp:
+            peak = float(spec_dsp["peak"])
 
         with tempfile.TemporaryDirectory() as tmp_mid_dir:
             base = os.path.basename(mid_path)
@@ -244,7 +259,14 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
                 split_drums=True,
                 per_track_drum_kits=False,
             )
-            return master_midi(str(exported), out_dir, sf2_path=sf2_path, loop_2x=loop_2x)
+            return master_midi(
+                str(exported),
+                out_dir,
+                sf2_path=sf2_path,
+                loop_2x=loop_2x,
+                drive=drive,
+                peak=peak,
+            )
 
     fluidsynth_bin = require_executable("fluidsynth", "rendering MIDI stems")
     sf2 = sf2_path or find_soundfont()
@@ -303,7 +325,9 @@ def master_midi(mid_path: str, out_dir: str, sf2_path: str | None = None, loop_2
 
     mix = drums * 1.05 + verb + (pad * 0.85 + bass * 0.95) * duck + lead * 0.95
     final_stereo = mix[:, n_1x : n_1x * 2] if loop_2x else mix
-    final_stereo = dsp.master_limit(final_stereo, drive=1.45, peak=0.89, sr=sr)
+    master_drive = 1.45 if drive is None else float(drive)
+    master_peak = 0.89 if peak is None else float(peak)
+    final_stereo = dsp.master_limit(final_stereo, drive=master_drive, peak=master_peak, sr=sr)
     if loop_2x:
         final_stereo = dsp.repair_loop_seam(final_stereo, sr)
 
@@ -475,9 +499,18 @@ def main() -> None:
     parser.add_argument("--out-dir", default=".")
     parser.add_argument("--sf2", default=None, help="Optional explicit .sf2/.dls SoundFont path")
     parser.add_argument("--no-loop", action="store_true", help="Disable 2x-loop-trick slicing")
+    parser.add_argument("--drive", type=float, default=None, help="Override master_limit drive")
+    parser.add_argument("--peak", type=float, default=None, help="Override master_limit peak ceiling")
     args = parser.parse_args()
 
-    res = master_midi(args.midi, args.out_dir, sf2_path=args.sf2, loop_2x=not args.no_loop)
+    res = master_midi(
+        args.midi,
+        args.out_dir,
+        sf2_path=args.sf2,
+        loop_2x=not args.no_loop,
+        drive=args.drive,
+        peak=args.peak,
+    )
     print(f"Mastered {args.midi} -> {res['mp3']} (dur={res['dur']}s, kicks={res['kicks']})")
 
 

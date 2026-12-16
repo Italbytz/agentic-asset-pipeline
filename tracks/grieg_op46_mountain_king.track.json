@@ -5407,6 +5407,7 @@
     "reverb_mix": 0.28,
     "delay_mix": 0.08,
     "drive": 1.08,
-    "peak": 0.76
+    "peak": 0.7,
+    "glue": 0.3
   }
 }
