@@ -294,14 +294,42 @@ def _apply_instrument_dsp(
         if isinstance(cutoff, np.ndarray):
             cutoff = np.clip(cutoff, 20.0, 0.45 * float(sr))
 
-        bus = dsp.svf_filter(
-            bus,
-            sr,
-            cutoff,
-            q=q_val,
-            mode=str(cfg.get("filter_mode", "lp")),
-            poles=int(cfg.get("filter_poles", 1)),
-        )
+        f_mode = str(cfg.get("filter_mode", "lp")).lower()
+        if f_mode == "ladder":
+            bus = dsp.ladder_filter(
+                bus,
+                sr,
+                cutoff,
+                q=q_val,
+                drive=float(cfg.get("filter_drive", 1.0)),
+            )
+        elif f_mode == "comb":
+            fc_scalar = float(np.mean(cutoff)) if isinstance(cutoff, np.ndarray) else float(cutoff)
+            bus = dsp.comb_filter(
+                bus,
+                sr,
+                freq_hz=fc_scalar,
+                feedback=float(cfg.get("comb_feedback", 0.65)),
+                damp_hz=float(cfg.get("comb_damp_hz", 4000.0)),
+                mix=float(cfg.get("filter_mix", 0.65)),
+            )
+        elif f_mode == "formant":
+            bus = dsp.formant_filter(
+                bus,
+                sr,
+                vowel=str(cfg.get("formant_vowel", "a")),
+                q=float(cfg.get("q", 5.0)),
+                mix=float(cfg.get("filter_mix", 0.85)),
+            )
+        else:
+            bus = dsp.svf_filter(
+                bus,
+                sr,
+                cutoff,
+                q=q_val,
+                mode=f_mode,
+                poles=int(cfg.get("filter_poles", 1)),
+            )
 
     # Lead-bus highpass: a note-based voice whose peak is dominated by sub-oscillator
     # energy and attack transients loses loudness under a peak-normalising master, because
@@ -359,12 +387,15 @@ def _apply_instrument_dsp(
 
     reverb_mix = float(cfg.get("reverb_mix", 0.0))
     if reverb_mix > 0.0:
-        ir = dsp.make_stereo_reverb_ir(
-            sr,
-            rng,
-            length_s=float(cfg.get("reverb_length_s", 1.5)),
-            rt60=float(cfg.get("reverb_rt60", 1.3)),
-        )
+        if cfg.get("reverb_ir_path"):
+            ir = dsp.load_reverb_ir(str(cfg["reverb_ir_path"]), sr)
+        else:
+            ir = dsp.make_stereo_reverb_ir(
+                sr,
+                rng,
+                length_s=float(cfg.get("reverb_length_s", 1.5)),
+                rt60=float(cfg.get("reverb_rt60", 1.3)),
+            )
         wet = np.stack([dsp.fft_convolve(bus[ch], ir[ch]) for ch in range(bus.shape[0])])
         bus = bus + wet * reverb_mix
 
@@ -1252,12 +1283,15 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
             )
 
         rng = np.random.default_rng(seed)
-        ir = dsp.make_stereo_reverb_ir(
-            sr,
-            rng,
-            length_s=float(dsp_cfg.get("reverb_length_s", 2.0)),
-            rt60=float(dsp_cfg.get("reverb_rt60", 1.8)),
-        )
+        if dsp_cfg.get("reverb_ir_path"):
+            ir = dsp.load_reverb_ir(str(dsp_cfg["reverb_ir_path"]), sr)
+        else:
+            ir = dsp.make_stereo_reverb_ir(
+                sr,
+                rng,
+                length_s=float(dsp_cfg.get("reverb_length_s", 2.0)),
+                rt60=float(dsp_cfg.get("reverb_rt60", 1.8)),
+            )
         send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08 + fx * 0.4
         for f_track in free_tracks:
             f_auto = f_track.get("automation") or {}

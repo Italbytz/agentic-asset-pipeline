@@ -60,6 +60,7 @@ render-track = "agentic_asset_pipeline.track_spec:main"
 sequence-gen = "agentic_asset_pipeline.sequences:main"
 au-render = "agentic_asset_pipeline.au_render:main"
 stem-master = "agentic_asset_pipeline.stem_master:main"
+surge-import = "agentic_asset_pipeline.surge_import:main"
 
 [tool.setuptools.package-data]
 agentic_asset_pipeline = ["data/*.json", "data/presets/*.json", "native/*.c"]

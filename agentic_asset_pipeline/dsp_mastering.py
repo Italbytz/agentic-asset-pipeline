@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import math
 import os
+import struct
 import subprocess
 import wave
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -1916,8 +1918,14 @@ def synth_wavetable(
     amp_release_s: float = 0.25,
     cutoff_hz: float = 4200.0,
     width: float = 0.85,
+    wt_file: str | None = None,
+    ring_mod_hz: float = 0.0,
+    ring_mod_mix: float = 0.0,
+    noise_mix: float = 0.0,
+    lfo_to_pitch_cents: float = 0.0,
+    lfo_to_pan: float = 0.0,
 ) -> np.ndarray:
-    """Synthesize an evolving 4-frame bandlimited wavetable voice with envelope + LFO morphing."""
+    """Synthesize an evolving bandlimited wavetable voice with envelope + multi-destination LFO morphing."""
     n_note = max(0, int(round(dur * sr)))
     if n_note == 0 or sr <= 0 or freq <= 0.0:
         return np.zeros((2, n_note), dtype=np.float64)
@@ -1925,52 +1933,83 @@ def synth_wavetable(
     n = n_note + n_tail
     t = np.arange(n, dtype=np.float64) / float(sr)
 
-    # 4-frame wavetable table (2048 samples per frame), bandlimited to Nyquist
     table_len = 2048
-    max_h = max(1, min(32, int(0.42 * sr / max(20.0, freq))))
-    theta = np.linspace(0.0, 2.0 * np.pi, table_len, endpoint=False)
-    frames_spec = [
-        # 0: warm sine/tri-like body
-        lambda k: (1.0 / (k * k)) if k % 2 == 1 else (0.15 / k),
-        # 1: hollow formant / vocal-organ
-        lambda k: (1.0 / (k**1.15)) * (1.2 if k in (1, 3, 5, 7) else 0.35),
-        # 2: rich analog brass saw
-        lambda k: 1.0 / k,
-        # 3: airy harmonic shimmer
-        lambda k: (0.8 / k) + (0.45 if k in (4, 6, 8, 11) else 0.0),
-    ]
-    bank = np.zeros((4, table_len), dtype=np.float64)
-    for fi, wfn in enumerate(frames_spec):
-        acc = np.zeros(table_len, dtype=np.float64)
-        for k in range(1, max_h + 1):
-            acc += wfn(k) * np.sin(k * theta)
-        pk = float(np.max(np.abs(acc))) or 1.0
-        bank[fi] = acc / pk
+    if wt_file:
+        bank = load_wt_wavetable(wt_file, sr=sr, freq=freq, table_len=table_len)
+    else:
+        max_h = max(1, min(32, int(0.42 * sr / max(20.0, freq))))
+        theta = np.linspace(0.0, 2.0 * np.pi, table_len, endpoint=False)
+        frames_spec = [
+            # 0: warm sine/tri-like body
+            lambda k: (1.0 / (k * k)) if k % 2 == 1 else (0.15 / k),
+            # 1: hollow formant / vocal-organ
+            lambda k: (1.0 / (k**1.15)) * (1.2 if k in (1, 3, 5, 7) else 0.35),
+            # 2: rich analog brass saw
+            lambda k: 1.0 / k,
+            # 3: airy harmonic shimmer
+            lambda k: (0.8 / k) + (0.45 if k in (4, 6, 8, 11) else 0.0),
+        ]
+        bank = np.zeros((4, table_len), dtype=np.float64)
+        for fi, wfn in enumerate(frames_spec):
+            acc = np.zeros(table_len, dtype=np.float64)
+            for k in range(1, max_h + 1):
+                acc += wfn(k) * np.sin(k * theta)
+            pk = float(np.max(np.abs(acc))) or 1.0
+            bank[fi] = acc / pk
 
+    n_frames = bank.shape[0]
     m_env = adsr_envelope(n, sr, attack_s=max(0.02, amp_attack_s * 1.5), decay_s=max(0.15, amp_decay_s), sustain=0.45, release_s=amp_release_s, gate_samples=n_note)
     m_lfo = np.sin(2.0 * np.pi * float(morph_rate_hz) * t + float(rng.random()) * 2.0 * np.pi)
-    pos = np.clip(float(morph_pos) + float(morph_env) * m_env + float(morph_depth) * m_lfo, 0.0, 1.0) * 3.0
-    i0 = np.clip(np.floor(pos).astype(int), 0, 2)
-    frac = pos - i0
+    if n_frames > 1:
+        pos = np.clip(float(morph_pos) + float(morph_env) * m_env + float(morph_depth) * m_lfo, 0.0, 1.0) * float(n_frames - 1)
+        i0 = np.clip(np.floor(pos).astype(int), 0, n_frames - 2)
+        frac = pos - i0
+    else:
+        i0 = np.zeros(n, dtype=int)
+        frac = np.zeros(n, dtype=np.float64)
 
     voice_count = max(1, int(voices))
     cents = np.linspace(-detune_cents, detune_cents, voice_count) if voice_count > 1 else np.array([0.0])
     pans = (np.linspace(-1.0, 1.0, voice_count) * float(np.clip(width, 0.0, 1.0))) if voice_count > 1 else np.array([0.0])
+    pitch_mod = (2.0 ** ((float(lfo_to_pitch_cents) * m_lfo) / 1200.0)) if float(lfo_to_pitch_cents) != 0.0 else None
 
     out = np.zeros((2, n), dtype=np.float64)
     for offset, pan in zip(cents, pans):
         vf = float(freq) * (2.0 ** (float(offset) / 1200.0))
-        ph = ((float(rng.random()) + np.arange(n, dtype=np.float64) * (vf / float(sr))) % 1.0) * table_len
+        if pitch_mod is not None:
+            inc = (vf * pitch_mod) / float(sr)
+            ph = ((float(rng.random()) + np.cumsum(inc)) % 1.0) * table_len
+        else:
+            ph = ((float(rng.random()) + np.arange(n, dtype=np.float64) * (vf / float(sr))) % 1.0) * table_len
         p0 = np.floor(ph).astype(int) % table_len
         p1 = (p0 + 1) % table_len
         pf = ph - np.floor(ph)
         w0 = bank[i0, p0] * (1.0 - pf) + bank[i0, p1] * pf
-        w1 = bank[i0 + 1, p0] * (1.0 - pf) + bank[i0 + 1, p1] * pf
-        wave_v = w0 * (1.0 - frac) + w1 * frac
-        angle = (float(pan) + 1.0) * np.pi / 4.0
-        out[0] += wave_v * math.cos(angle)
-        out[1] += wave_v * math.sin(angle)
+        if n_frames > 1:
+            w1 = bank[i0 + 1, p0] * (1.0 - pf) + bank[i0 + 1, p1] * pf
+            wave_v = w0 * (1.0 - frac) + w1 * frac
+        else:
+            wave_v = w0
+        if float(lfo_to_pan) != 0.0:
+            pan_vec = np.clip(float(pan) + float(lfo_to_pan) * m_lfo, -1.0, 1.0)
+            angle = (pan_vec + 1.0) * (np.pi / 4.0)
+            out[0] += wave_v * np.cos(angle)
+            out[1] += wave_v * np.sin(angle)
+        else:
+            angle = (float(pan) + 1.0) * np.pi / 4.0
+            out[0] += wave_v * math.cos(angle)
+            out[1] += wave_v * math.sin(angle)
     out *= math.sqrt(2.0) / voice_count
+
+    if float(noise_mix) > 0.0:
+        nm = float(np.clip(noise_mix, 0.0, 1.0))
+        nz = rng.standard_normal((2, n)) * 0.35
+        out = out * (1.0 - 0.5 * nm) + nz * nm
+
+    if float(ring_mod_mix) > 0.0 and float(ring_mod_hz) > 0.0:
+        rm = float(np.clip(ring_mod_mix, 0.0, 1.0))
+        carrier = np.sin(2.0 * np.pi * float(ring_mod_hz) * t)
+        out = out * (1.0 - rm) + (out * carrier) * rm
 
     out *= adsr_envelope(
         n, sr,
@@ -2045,3 +2084,230 @@ def bus_glue(stereo: np.ndarray, sr: int, amount: float = 0.35) -> np.ndarray:
     # Subtle even-harmonic tape warmth (DC-removed)
     warm = glued + (0.06 * amt) * (glued * np.abs(glued))
     return warm - np.mean(warm, axis=1, keepdims=True)
+
+
+_WT_CACHE: dict[tuple[str, float], np.ndarray] = {}
+_IR_CACHE: dict[tuple[str, float, int], np.ndarray] = {}
+
+
+def load_wt_wavetable(
+    path: str | Path,
+    sr: int = SR_DEFAULT,
+    freq: float = 0.0,
+    table_len: int = 2048,
+) -> np.ndarray:
+    """Load a `.wt` wavetable file (vawt header) into bandlimited normalized frames."""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        surge_dir = os.environ.get("SURGE_DATA_DIR")
+        if surge_dir:
+            cand = Path(surge_dir) / path
+            if cand.is_file():
+                p = cand
+    if not p.is_file():
+        raise FileNotFoundError(f"Wavetable file not found: {path}")
+    resolved = str(p.resolve())
+    mtime = p.stat().st_mtime
+    raw_frames = _WT_CACHE.get((resolved, mtime))
+    if raw_frames is None:
+        data = p.read_bytes()
+        if len(data) < 12 or data[:4] != b"vawt":
+            raise ValueError(f"Unsupported .wt wavetable header in {p}")
+        _, wave_size, wave_count, flags = struct.unpack("<4sIHH", data[:12])
+        if wave_size <= 0 or wave_count <= 0:
+            raise ValueError(f"Invalid .wt dimensions ({wave_size}x{wave_count}) in {p}")
+        payload = data[12:]
+        if flags & 4:
+            arr = np.frombuffer(payload, dtype="<i2", count=wave_size * wave_count).astype(np.float64) / 32768.0
+        else:
+            arr = np.frombuffer(payload, dtype="<f4", count=wave_size * wave_count).astype(np.float64)
+        raw_frames = arr.reshape((wave_count, wave_size))
+        _WT_CACHE[(resolved, mtime)] = raw_frames
+
+    n_frames, wave_size = raw_frames.shape
+    bank = np.zeros((n_frames, table_len), dtype=np.float64)
+    max_h = max(1, min(table_len // 2 - 1, int(0.42 * sr / max(20.0, freq)))) if freq > 0.0 else (table_len // 2 - 1)
+    for fi in range(n_frames):
+        spec = np.fft.rfft(raw_frames[fi])
+        out_spec = np.zeros(table_len // 2 + 1, dtype=np.complex128)
+        n_copy = min(len(spec), max_h + 1, len(out_spec))
+        out_spec[:n_copy] = spec[:n_copy]
+        out_spec[0] = 0.0  # Remove DC
+        frame = np.fft.irfft(out_spec, n=table_len)
+        pk = float(np.max(np.abs(frame))) or 1.0
+        bank[fi] = frame / pk
+    return bank
+
+
+def load_reverb_ir(
+    path: str | Path,
+    sr: int = SR_DEFAULT,
+    max_length_s: float = 8.0,
+) -> np.ndarray:
+    """Load a local WAV/audio impulse response, resample to `sr`, and normalize energy."""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        surge_dir = os.environ.get("SURGE_DATA_DIR")
+        if surge_dir:
+            cand = Path(surge_dir) / path
+            if cand.is_file():
+                p = cand
+    if not p.is_file():
+        raise FileNotFoundError(f"Impulse response file not found: {path}")
+    resolved = str(p.resolve())
+    key = (resolved, p.stat().st_mtime, int(sr))
+    cached = _IR_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    try:
+        with wave.open(resolved, "rb") as wf:
+            in_sr = wf.getframerate()
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            frames = wf.readframes(wf.getnframes())
+        if sw == 2:
+            arr = np.frombuffer(frames, dtype="<i2").astype(np.float64) / 32768.0
+        elif sw == 4:
+            arr = np.frombuffer(frames, dtype="<i4").astype(np.float64) / 2147483648.0
+        elif sw == 3:
+            b = np.frombuffer(frames, dtype=np.uint8).reshape(-1, 3)
+            vals = (b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16))
+            vals = np.where(vals >= 0x800000, vals - 0x1000000, vals)
+            arr = vals.astype(np.float64) / 8388608.0
+        else:
+            raise ValueError(f"Unsupported WAV sample width {sw}")
+        audio = arr.reshape(-1, ch).T
+    except (wave.Error, ValueError):
+        ffmpeg_bin = require_executable("ffmpeg", "decoding impulse response")
+        proc = subprocess.run(
+            [ffmpeg_bin, "-y", "-loglevel", "error", "-i", resolved, "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"],
+            check=True,
+            capture_output=True,
+        )
+        audio = np.frombuffer(proc.stdout, dtype="<f4").astype(np.float64).reshape(-1, 2).T
+        in_sr = sr
+
+    if audio.shape[0] == 1:
+        audio = np.vstack([audio, audio])
+    elif audio.shape[0] > 2:
+        audio = audio[:2]
+
+    if in_sr != sr and audio.shape[1] > 1:
+        n_out = max(1, int(round(audio.shape[1] * float(sr) / float(in_sr))))
+        x_old = np.linspace(0.0, 1.0, audio.shape[1])
+        x_new = np.linspace(0.0, 1.0, n_out)
+        audio = np.stack([np.interp(x_new, x_old, audio[c]) for c in range(2)])
+
+    max_n = max(1, int(round(max_length_s * sr)))
+    if audio.shape[1] > max_n:
+        audio = audio[:, :max_n]
+
+    energy = float(np.sqrt(np.mean(np.sum(audio * audio, axis=1))))
+    if energy > 1e-12:
+        audio = audio * (0.35 / energy)
+    _IR_CACHE[key] = audio
+    return audio
+
+
+def ladder_filter(
+    stereo: np.ndarray,
+    sr: int,
+    cutoff_hz: float | np.ndarray,
+    q: float = 0.7,
+    drive: float = 1.0,
+) -> np.ndarray:
+    """Apply a 4-pole nonlinear transistor-ladder lowpass filter."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if arr.size == 0:
+        return arr
+    n = arr.shape[1]
+    fc = np.broadcast_to(np.asarray(cutoff_hz, dtype=np.float64), (n,))
+    fc = np.clip(fc, 20.0, 0.45 * float(sr))
+    g = np.tan(np.pi * fc / float(sr))
+    g = g / (1.0 + g)
+    res = float(np.clip(q, 0.0, 3.8))
+    drv = float(np.clip(drive, 0.25, 4.0))
+    out = np.empty_like(arr)
+    for ch in range(arr.shape[0]):
+        x_in = arr[ch]
+        s1 = s2 = s3 = s4 = 0.0
+        y = np.empty(n, dtype=np.float64)
+        for i in range(n):
+            gi = float(g[i])
+            u = math.tanh(drv * (float(x_in[i]) - res * s4))
+            s1 += gi * (u - s1)
+            s2 += gi * (s1 - s2)
+            s3 += gi * (s2 - s3)
+            s4 += gi * (s3 - s4)
+            y[i] = s4
+        out[ch] = y
+    return out
+
+
+def comb_filter(
+    stereo: np.ndarray,
+    sr: int,
+    freq_hz: float = 220.0,
+    feedback: float = 0.65,
+    damp_hz: float = 4000.0,
+    mix: float = 0.5,
+) -> np.ndarray:
+    """Apply a damped feedback comb filter tuned to `freq_hz`."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if arr.size == 0 or float(mix) <= 0.0:
+        return arr
+    delay_samps = max(2.0, min(float(sr) * 0.25, float(sr) / max(20.0, float(freq_hz))))
+    d_int = int(delay_samps)
+    frac = delay_samps - d_int
+    fb = float(np.clip(feedback, -0.95, 0.95))
+    damp_a = math.exp(-2.0 * math.pi * float(np.clip(damp_hz, 100.0, 0.45 * sr)) / float(sr))
+    n = arr.shape[1]
+    buf_len = d_int + 4
+    wet = np.zeros_like(arr)
+    for ch in range(arr.shape[0]):
+        buf = np.zeros(buf_len, dtype=np.float64)
+        idx = 0
+        lp = 0.0
+        x_in = arr[ch]
+        y = np.empty(n, dtype=np.float64)
+        for i in range(n):
+            r0 = (idx - d_int) % buf_len
+            r1 = (idx - d_int - 1) % buf_len
+            delayed = buf[r0] * (1.0 - frac) + buf[r1] * frac
+            lp = (1.0 - damp_a) * delayed + damp_a * lp
+            val = float(x_in[i]) + fb * lp
+            buf[idx] = val
+            idx = (idx + 1) % buf_len
+            y[i] = delayed
+        wet[ch] = y
+    m = float(np.clip(mix, 0.0, 1.0))
+    return arr * (1.0 - m) + wet * m
+
+
+_FORMANTS_HZ: dict[str, tuple[tuple[float, float], ...]] = {
+    "a": ((730.0, 1.0), (1090.0, 0.7), (2440.0, 0.35)),
+    "e": ((530.0, 1.0), (1840.0, 0.7), (2480.0, 0.35)),
+    "i": ((270.0, 1.0), (2290.0, 0.7), (3010.0, 0.35)),
+    "o": ((570.0, 1.0), (840.0, 0.7), (2410.0, 0.30)),
+    "u": ((300.0, 1.0), (870.0, 0.65), (2240.0, 0.25)),
+}
+
+
+def formant_filter(
+    stereo: np.ndarray,
+    sr: int,
+    vowel: str = "a",
+    q: float = 5.0,
+    mix: float = 0.8,
+) -> np.ndarray:
+    """Apply a 3-band parallel vocal formant filter (`a`, `e`, `i`, `o`, `u`)."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if arr.size == 0 or float(mix) <= 0.0:
+        return arr
+    spec = _FORMANTS_HZ.get(str(vowel).lower(), _FORMANTS_HZ["a"])
+    wet = np.zeros_like(arr)
+    for fc, gain in spec:
+        wet += svf_filter(arr, sr, float(np.clip(fc, 60.0, 0.45 * sr)), q=float(max(1.0, q)), mode="bp", poles=1) * gain
+    m = float(np.clip(mix, 0.0, 1.0))
+    return arr * (1.0 - m) + wet * m
