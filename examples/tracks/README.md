@@ -44,6 +44,11 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `yard_bomber_kingston.ogg` | [`yard_bomber_kingston.track.json`](../../tracks/yard_bomber_kingston.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` (`drawbar_organ` + `rotary_speaker`) |
 | `yard_bomber_menu.ogg` | [`yard_bomber_menu.track.json`](../../tracks/yard_bomber_menu.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` |
 | `yard_bomber_standard.ogg` | [`yard_bomber_standard.track.json`](../../tracks/yard_bomber_standard.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` (`wavetable`, `flanger`) |
+| `yard_football_cyber_neon.ogg` | [`yard_football_cyber_neon.track.json`](../../tracks/yard_football_cyber_neon.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`sync_lead`, `ladder`, `wavetable`, `flanger`) |
+| `yard_football_industrial.ogg` | [`yard_football_industrial.track.json`](../../tracks/yard_football_industrial.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`hard_clip`, `wavefold`, `sync_lead`, `ladder`) |
+| `yard_football_jamaican_yard.ogg` | [`yard_football_jamaican_yard.track.json`](../../tracks/yard_football_jamaican_yard.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`mallet`, `drawbar_organ` + `rotary_speaker`) |
+| `yard_football_menu_custom.ogg` | [`yard_football_menu_custom.track.json`](../../tracks/yard_football_menu_custom.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`fm_voice`, `supersaw` + `phaser`) |
+| `yard_football_sunny_rooftop.ogg` | [`yard_football_sunny_rooftop.track.json`](../../tracks/yard_football_sunny_rooftop.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`mallet`, `analog_lead`) |
 
 ### Radio-Length Instrumentals (~3 min, `loop: false`)
 
