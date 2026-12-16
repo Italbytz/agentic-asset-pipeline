@@ -237,7 +237,6 @@ def master_midi(
     peak: float | None = None,
 ) -> dict:
     if str(mid_path).lower().endswith(".json"):
-        import json
         from .track_midi import export_track_midi
 
         with open(mid_path, "r", encoding="utf-8") as f:
