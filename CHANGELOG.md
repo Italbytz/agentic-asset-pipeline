@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+### Added
+- **Voice-to-Track-JSON importer (`voice_import.py`, CLI `voice-import`)**:
+  - Pure-NumPy YIN pitch tracking (`melody` and `bass` modes) with harmony scale snapping, note merging, and `--cutoff-auto` spectral centroid automation.
+  - Percussive beatbox-to-rhythm extraction (`--mode beatbox`) with interactive 3-sound calibration (`--calibrate-drums` saved to `~/.config/agentic-asset-pipeline/drum_profile.json`).
+  - Live practice workflow via SoX `rec`/`play` (`--record --bars --count-in --play`).
+
 ## 0.2.0
 
 First complete PyPI release after `0.1.0` (consolidating all features developed across internal `0.2.0`–`0.6.0` iterations):
