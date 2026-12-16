@@ -31,6 +31,7 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `chronolattice.ogg` | [`chronolattice.track.json`](../../tracks/chronolattice.track.json) | `render-track` (Pure Python DSP) |
 | `cinquillo_engine.ogg` | [`cinquillo_engine.track.json`](../../tracks/cinquillo_engine.track.json) | `render-track` (Pure Python DSP) |
 | `cyber_boss.ogg` | [`cyber_boss.track.json`](../../tracks/cyber_boss.track.json) | `render-track` (Pure Python DSP) |
+| `demoscene_modern.ogg` | [`demoscene_modern.track.json`](../../tracks/demoscene_modern.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-demoscene` (`sync_lead`, `ladder`, `wavetable`, `flanger`) |
 | `lattice_ignition.ogg` | [`lattice_ignition.track.json`](../../tracks/lattice_ignition.track.json) | `render-track` (Pure Python DSP) |
 | `negril_sunset.ogg` | [`negril_sunset.track.json`](../../tracks/negril_sunset.track.json) | `render-track` (Pure Python DSP) |
 | `orbital_canticle.ogg` | [`orbital_canticle.track.json`](../../tracks/orbital_canticle.track.json) | `render-track` (Pure Python DSP) |
@@ -49,6 +50,12 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `yard_football_jamaican_yard.ogg` | [`yard_football_jamaican_yard.track.json`](../../tracks/yard_football_jamaican_yard.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`mallet`, `drawbar_organ` + `rotary_speaker`) |
 | `yard_football_menu_custom.ogg` | [`yard_football_menu_custom.track.json`](../../tracks/yard_football_menu_custom.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`fm_voice`, `supersaw` + `phaser`) |
 | `yard_football_sunny_rooftop.ogg` | [`yard_football_sunny_rooftop.track.json`](../../tracks/yard_football_sunny_rooftop.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-football` (`mallet`, `analog_lead`) |
+| `yard_party_lobby.ogg` | [`yard_party_lobby.track.json`](../../tracks/yard_party_lobby.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-party` (`mallet`, `analog_lead`) |
+| `yard_party_minigame.ogg` | [`yard_party_minigame.track.json`](../../tracks/yard_party_minigame.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-party` (`sync_lead`, `ladder`, `supersaw`) |
+| `yard_party_victory.ogg` | [`yard_party_victory.track.json`](../../tracks/yard_party_victory.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-party` (`analog_lead`, `bell`) |
+| `yard_sumo_battle.ogg` | [`yard_sumo_battle.track.json`](../../tracks/yard_sumo_battle.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-sumo` (`sync_lead`, `ladder`, `hard_clip`) |
+| `yard_sumo_lobby.ogg` | [`yard_sumo_lobby.track.json`](../../tracks/yard_sumo_lobby.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-sumo` (`mallet`, `analog_lead`) |
+| `yard_sumo_sudden_death.ogg` | [`yard_sumo_sudden_death.track.json`](../../tracks/yard_sumo_sudden_death.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-sumo` (`sync_lead`, `ladder`, `supersaw`) |
 
 ### Radio-Length Instrumentals (~3 min, `loop: false`)
 
