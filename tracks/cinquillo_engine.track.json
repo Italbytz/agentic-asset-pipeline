@@ -45,7 +45,8 @@
       "lfo_to_cutoff": 700.0,
       "lfo_rate_beats": 4.0,
       "chorus_mix": 0.4,
-      "chorus_voices": 4
+      "chorus_voices": 4,
+      "phaser_mix": 0.2
     },
     "arp": {
       "enabled": true,
@@ -328,8 +329,8 @@
     "reverb_mix": 0.34,
     "mid_side_mono_hz": 120.0,
     "mid_side_width": 1.3,
-    "drive": 1.5,
-    "peak": 0.9,
+    "drive": 1.28,
+    "peak": 0.74,
     "pad_cutoff_points": [
       [
         0.0,
@@ -347,6 +348,8 @@
         1.0,
         1400.0
       ]
-    ]
+    ],
+    "glue": 0.35,
+    "ott_mix": 0.12
   }
 }
