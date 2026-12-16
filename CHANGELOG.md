@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (Unreleased)
+## 0.6.0
 
 ### Added
 - **Clean-Room Surge-style DSP & modulation** (`dsp_mastering.py`, `track_render.py`, `free_tracks.py`):
