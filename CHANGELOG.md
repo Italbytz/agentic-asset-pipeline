@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 (Unreleased)
+
+### Added
+- **Clean-Room Surge-style DSP & modulation** (`dsp_mastering.py`, `track_render.py`, `free_tracks.py`):
+  - `mseg_envelope` beat-synced Multi-Segment Envelope Generator (`fx.mseg_cutoff`, `fx.mseg_gain`, `fx.mseg_beats`).
+  - `rotary_speaker` stereo Leslie horn/drum crossover (`fx.rotary_mix`, `fx.rotary_rate_hz`, `fx.rotary_depth`).
+  - `synth_sync_lead` hard-sync oscillator (`synth: "sync_lead"`).
+  - `stereo_flanger` (`fx.flanger_mix`), `combulator` 3-band tuned resonator (`fx.combulator_mix`), plus `ladder_filter`, `comb_filter`, and `formant_filter` (`fx.filter_mode`: `"ladder"`, `"comb"`, `"formant"`).
+  - `synth_wavetable` extended with `wt_file`, `ring_mod_hz`/`ring_mod_mix`, `noise_mix`, `lfo_to_pitch_cents`, and `lfo_to_pan`.
+- **Local asset loaders & Surge `.fxp` importer** (`surge_import.py`, CLI `surge-import`):
+  - `load_wt_wavetable` (`.wt` `vawt` header) and `load_reverb_ir` (`.wav`/`.flac` impulse responses via `reverb_ir_path`), resolving local paths or `SURGE_DATA_DIR` without bundling GPL assets.
+- **Showcase & QA calibration**:
+  - Added `tracks/prism_sync_showcase.track.json` (`sync_lead`, `mseg_cutoff`/`mseg_gain`, `rotary_speaker`, `stereo_flanger`, `combulator`, `ladder` filter).
+  - Calibrated all 38/38 `examples/tracks/*.ogg` renders to pass `audio-qa check` (`True Peak <= -1.0 dBTP`), migrated all 9 classical `render-track` arrangements from `patterns.extra_tracks` to `tracks` (Free Tracks), and added `dsp.drive`/`dsp.peak` support to `midi_master.py`.
+
 ## 0.5.0
 
 ### Added
