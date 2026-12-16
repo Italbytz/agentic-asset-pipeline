@@ -8,9 +8,12 @@
     "loop": true
   },
   "harmony": {
-    "root": "C",
+    "root": "E",
     "scale": "natural_minor",
-    "policy": "guided"
+    "policy": "guided",
+    "limits": {
+      "max_outside_scale_rate": 0.25
+    }
   },
   "instruments": {
     "drums": {
@@ -20,10 +23,11 @@
     "bass": {
       "preset": "big_saw_bass",
       "gain": 0.72,
-      "drive": 0.18,
+      "drive": 1.25,
       "amp_decay_s": 0.16,
       "amp_sustain": 0.38,
-      "cutoff_hz": 900.0
+      "cutoff_hz": 900.0,
+      "waveshape_mode": "hard_clip"
     },
     "pad": {
       "preset": "analog_pulse_pad",
@@ -1017,6 +1021,8 @@
     "reverb_mix": 0.28,
     "delay_mix": 0.16,
     "drive": 1.12,
-    "peak": 0.7
+    "peak": 0.7,
+    "glue": 0.42,
+    "ott_mix": 0.2
   }
 }

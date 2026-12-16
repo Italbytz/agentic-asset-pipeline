@@ -8,7 +8,7 @@
     "loop": true
   },
   "harmony": {
-    "root": "C",
+    "root": "A",
     "scale": "natural_minor",
     "policy": "guided"
   },
@@ -1144,6 +1144,8 @@
     "reverb_mix": 0.26,
     "delay_mix": 0.14,
     "drive": 1.1,
-    "peak": 0.78
+    "peak": 0.72,
+    "glue": 0.38,
+    "ott_mix": 0.18
   }
 }

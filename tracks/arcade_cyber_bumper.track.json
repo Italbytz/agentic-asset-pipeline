@@ -9,8 +9,11 @@
   },
   "harmony": {
     "root": "C",
-    "scale": "natural_minor",
-    "policy": "guided"
+    "scale": "mixolydian",
+    "policy": "guided",
+    "limits": {
+      "max_outside_scale_rate": 0.1
+    }
   },
   "instruments": {
     "drums": {
@@ -1144,6 +1147,8 @@
     "reverb_mix": 0.28,
     "delay_mix": 0.15,
     "drive": 1.1,
-    "peak": 0.78
+    "peak": 0.74,
+    "glue": 0.35,
+    "ott_mix": 0.15
   }
 }

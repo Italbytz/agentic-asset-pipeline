@@ -8,7 +8,7 @@
     "loop": true
   },
   "harmony": {
-    "root": "C",
+    "root": "A",
     "scale": "natural_minor",
     "policy": "guided"
   },
@@ -26,7 +26,8 @@
     },
     "pad": {
       "preset": "analog_pulse_pad",
-      "gain": 0.28
+      "gain": 0.28,
+      "phaser_mix": 0.25
     },
     "arp": {
       "preset": "drop_saw_pluck",
@@ -1071,6 +1072,7 @@
     "reverb_mix": 0.34,
     "delay_mix": 0.18,
     "drive": 1.1,
-    "peak": 0.78
+    "peak": 0.78,
+    "glue": 0.35
   }
 }

@@ -9,8 +9,11 @@
   },
   "harmony": {
     "root": "C",
-    "scale": "natural_minor",
-    "policy": "guided"
+    "scale": "major",
+    "policy": "guided",
+    "limits": {
+      "max_leap_semitones": 14
+    }
   },
   "instruments": {
     "drums": {
@@ -971,6 +974,7 @@
     "reverb_mix": 0.24,
     "delay_mix": 0.1,
     "drive": 1.08,
-    "peak": 0.78
+    "peak": 0.78,
+    "glue": 0.25
   }
 }
