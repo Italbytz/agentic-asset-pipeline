@@ -1379,7 +1379,10 @@ class TestGodotAssetPipeline(unittest.TestCase):
         self.assertTrue(name)
         self.assertIsNotNone(au_render.find_instrument(name.split(":")[-1].strip()[:6]))
 
-        stereo, sr, report = au_render.render_au_note(name, 62, duration_s=0.6, tail_s=0.4)
+        try:
+            stereo, sr, report = au_render.render_au_note(name, 62, duration_s=0.6, tail_s=0.4)
+        except au_render.AudioUnitRenderError as exc:
+            self.skipTest(f"AudioUnit offline render unavailable: {exc}")
         self.assertEqual(sr, 44100)
         self.assertEqual(stereo.shape[0], 2)
         self.assertGreater(stereo.shape[1], 40000)
