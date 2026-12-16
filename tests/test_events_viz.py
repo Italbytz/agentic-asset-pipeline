@@ -22,7 +22,7 @@ from agentic_asset_pipeline.track_render import _sub_mix, render_track_with_stem
 from agentic_asset_pipeline.track_schema import TrackSpecError, validate_track_spec
 
 ROOT = Path(__file__).resolve().parents[1]
-CANTICLE = ROOT / "tracks" / "orbital_canticle.track.json"
+CANTICLE = ROOT / "tracks" / "originals" / "orbital_canticle.track.json"
 
 
 def _canticle() -> dict:

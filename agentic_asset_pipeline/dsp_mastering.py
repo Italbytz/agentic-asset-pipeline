@@ -2285,6 +2285,172 @@ def comb_filter(
     return arr * (1.0 - m) + wet * m
 
 
+def mseg_envelope(
+    n: int,
+    sr: int,
+    bpm: float,
+    points: list[list[float]] | tuple[tuple[float, float], ...],
+    loop_beats: float = 4.0,
+) -> np.ndarray:
+    """Evaluate a beat-synced Multi-Segment Envelope Generator (MSEG) over `n` samples."""
+    if n <= 0:
+        return np.zeros(0, dtype=np.float64)
+    if not points:
+        return np.ones(n, dtype=np.float64)
+    pts = sorted([(float(p[0]), float(p[1])) for p in points], key=lambda x: x[0])
+    xs = np.array([p[0] for p in pts], dtype=np.float64)
+    ys = np.array([p[1] for p in pts], dtype=np.float64)
+    beats = np.arange(n, dtype=np.float64) * (float(bpm) / (60.0 * float(sr)))
+    if float(loop_beats) > 0.0:
+        beats = beats % float(loop_beats)
+    return np.interp(beats, xs, ys)
+
+
+def rotary_speaker(
+    stereo: np.ndarray,
+    sr: int,
+    rate_hz: float = 1.2,
+    mix: float = 0.7,
+    depth: float = 0.65,
+) -> np.ndarray:
+    """Apply a clean-room stereo rotary-speaker (Leslie) horn/drum crossover effect."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    m = float(np.clip(mix, 0.0, 1.0))
+    if arr.size == 0 or m <= 0.0:
+        return arr
+    n = arr.shape[1]
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    dp = float(np.clip(depth, 0.0, 1.0))
+
+    # Split into low drum (<800 Hz) and high horn (>800 Hz)
+    low = svf_filter(arr, sr, 800.0, q=0.7, mode="lp", poles=1)
+    high = arr - low
+
+    # Horn rotates slightly faster than drum; quadrature L/R AM + stereo pan
+    horn_ph = 2.0 * np.pi * float(rate_hz) * t
+    drum_ph = 2.0 * np.pi * (float(rate_hz) * 0.78) * t
+    horn_l = 1.0 + 0.42 * dp * np.sin(horn_ph)
+    horn_r = 1.0 + 0.42 * dp * np.sin(horn_ph + np.pi * 0.65)
+    drum_l = 1.0 + 0.25 * dp * np.sin(drum_ph)
+    drum_r = 1.0 + 0.25 * dp * np.sin(drum_ph + np.pi * 0.5)
+
+    wet = np.stack([
+        low[0] * drum_l + high[0] * horn_l,
+        low[1] * drum_r + high[1] * horn_r,
+    ])
+    return arr * (1.0 - m) + wet * m
+
+
+def stereo_flanger(
+    stereo: np.ndarray,
+    sr: int,
+    rate_hz: float = 0.25,
+    depth_ms: float = 2.5,
+    feedback: float = 0.5,
+    mix: float = 0.5,
+) -> np.ndarray:
+    """Apply a quadrature stereo flanger with modulated fractional delay."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    m = float(np.clip(mix, 0.0, 1.0))
+    if arr.size == 0 or m <= 0.0:
+        return arr
+    n = arr.shape[1]
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    fb = float(np.clip(feedback, -0.85, 0.85))
+    max_d = max(4, int(round((float(depth_ms) + 2.0) * 0.001 * sr)) + 4)
+    base_d = 0.0008 * float(sr)
+    sweep_d = float(np.clip(depth_ms, 0.2, 10.0)) * 0.001 * float(sr)
+
+    wet = np.zeros_like(arr)
+    for ch in range(arr.shape[0]):
+        lfo = 0.5 + 0.5 * np.sin(2.0 * np.pi * float(rate_hz) * t + ch * (np.pi / 2.0))
+        d_vec = base_d + sweep_d * lfo
+        buf = np.zeros(max_d, dtype=np.float64)
+        idx = 0
+        x_in = arr[ch]
+        y = np.empty(n, dtype=np.float64)
+        for i in range(n):
+            di = float(d_vec[i])
+            d_int = int(di)
+            frac = di - d_int
+            r0 = (idx - d_int) % max_d
+            r1 = (idx - d_int - 1) % max_d
+            delayed = buf[r0] * (1.0 - frac) + buf[r1] * frac
+            buf[idx] = float(x_in[i]) + fb * delayed
+            idx = (idx + 1) % max_d
+            y[i] = delayed
+        wet[ch] = y
+    return arr * (1.0 - 0.5 * m) + wet * (0.5 * m)
+
+
+def combulator(
+    stereo: np.ndarray,
+    sr: int,
+    freqs: tuple[float, ...] | list[float] = (220.0, 277.18, 329.63),
+    feedback: float = 0.65,
+    damp_hz: float = 4000.0,
+    mix: float = 0.45,
+) -> np.ndarray:
+    """Apply a 3-band parallel tuned comb resonator (Combulator-style)."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    m = float(np.clip(mix, 0.0, 1.0))
+    f_list = [float(f) for f in freqs if float(f) >= 20.0]
+    if arr.size == 0 or m <= 0.0 or not f_list:
+        return arr
+    acc = np.zeros_like(arr)
+    for f in f_list:
+        acc += comb_filter(arr, sr, freq_hz=f, feedback=feedback, damp_hz=damp_hz, mix=1.0)
+    acc /= float(len(f_list))
+    return arr * (1.0 - m) + acc * m
+
+
+def synth_sync_lead(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator,
+    sync_ratio: float = 2.4,
+    sync_env: float = 1.6,
+    voices: int = 2,
+    detune_cents: float = 8.0,
+    amp_attack_s: float = 0.008,
+    amp_decay_s: float = 0.22,
+    amp_sustain: float = 0.72,
+    amp_release_s: float = 0.16,
+    cutoff_hz: float = 5200.0,
+    width: float = 0.65,
+) -> np.ndarray:
+    """Synthesize a clean-room hard-sync oscillator lead with envelope-swept slave ratio."""
+    n_note = max(0, int(round(dur * sr)))
+    if n_note == 0 or sr <= 0 or freq <= 0.0:
+        return np.zeros((2, n_note), dtype=np.float64)
+    n_tail = max(0, int(round(amp_release_s * sr)))
+    n = n_note + n_tail
+
+    s_env = adsr_envelope(n, sr, attack_s=max(0.004, amp_attack_s), decay_s=max(0.08, amp_decay_s), sustain=0.25, release_s=amp_release_s, gate_samples=n_note)
+    ratio_vec = np.maximum(1.0, float(sync_ratio) + float(sync_env) * s_env)
+
+    voice_count = max(1, int(voices))
+    cents = np.linspace(-detune_cents, detune_cents, voice_count) if voice_count > 1 else np.array([0.0])
+    pans = (np.linspace(-1.0, 1.0, voice_count) * float(np.clip(width, 0.0, 1.0))) if voice_count > 1 else np.array([0.0])
+
+    out = np.zeros((2, n), dtype=np.float64)
+    for offset, pan in zip(cents, pans):
+        vf = float(freq) * (2.0 ** (float(offset) / 1200.0))
+        master_ph = (float(rng.random()) + np.arange(n, dtype=np.float64) * (vf / float(sr))) % 1.0
+        slave_ph = (master_ph * ratio_vec) % 1.0
+        wave_v = 2.0 * slave_ph - 1.0
+        angle = (float(pan) + 1.0) * np.pi / 4.0
+        out[0] += wave_v * math.cos(angle)
+        out[1] += wave_v * math.sin(angle)
+    out *= math.sqrt(2.0) / voice_count
+
+    out *= adsr_envelope(n, sr, attack_s=amp_attack_s, decay_s=amp_decay_s, sustain=amp_sustain, release_s=amp_release_s, gate_samples=n_note)
+    if float(cutoff_hz) > 0.0:
+        out = svf_filter(out, sr, float(np.clip(cutoff_hz, 40.0, 0.45 * sr)), q=0.9, mode="lp", poles=1)
+    return out
+
+
 _FORMANTS_HZ: dict[str, tuple[tuple[float, float], ...]] = {
     "a": ((730.0, 1.0), (1090.0, 0.7), (2440.0, 0.35)),
     "e": ((530.0, 1.0), (1840.0, 0.7), (2480.0, 0.35)),
@@ -2311,6 +2477,172 @@ def formant_filter(
         wet += svf_filter(arr, sr, float(np.clip(fc, 60.0, 0.45 * sr)), q=float(max(1.0, q)), mode="bp", poles=1) * gain
     m = float(np.clip(mix, 0.0, 1.0))
     return arr * (1.0 - m) + wet * m
+
+
+def mseg_envelope(
+    n: int,
+    sr: int,
+    bpm: float,
+    points: list[list[float]] | tuple[tuple[float, float], ...],
+    loop_beats: float = 4.0,
+) -> np.ndarray:
+    """Evaluate a beat-synced Multi-Segment Envelope Generator (MSEG) over `n` samples."""
+    if n <= 0:
+        return np.zeros(0, dtype=np.float64)
+    if not points:
+        return np.ones(n, dtype=np.float64)
+    pts = sorted([(float(p[0]), float(p[1])) for p in points], key=lambda x: x[0])
+    xs = np.array([p[0] for p in pts], dtype=np.float64)
+    ys = np.array([p[1] for p in pts], dtype=np.float64)
+    beats = np.arange(n, dtype=np.float64) * (float(bpm) / (60.0 * float(sr)))
+    if float(loop_beats) > 0.0:
+        beats = beats % float(loop_beats)
+    return np.interp(beats, xs, ys)
+
+
+def rotary_speaker(
+    stereo: np.ndarray,
+    sr: int,
+    rate_hz: float = 1.2,
+    mix: float = 0.7,
+    depth: float = 0.65,
+) -> np.ndarray:
+    """Apply a clean-room stereo rotary-speaker (Leslie) horn/drum crossover effect."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    m = float(np.clip(mix, 0.0, 1.0))
+    if arr.size == 0 or m <= 0.0:
+        return arr
+    n = arr.shape[1]
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    dp = float(np.clip(depth, 0.0, 1.0))
+
+    # Split into low drum (<800 Hz) and high horn (>800 Hz)
+    low = svf_filter(arr, sr, 800.0, q=0.7, mode="lp", poles=1)
+    high = arr - low
+
+    # Horn rotates slightly faster than drum; quadrature L/R AM + stereo pan
+    horn_ph = 2.0 * np.pi * float(rate_hz) * t
+    drum_ph = 2.0 * np.pi * (float(rate_hz) * 0.78) * t
+    horn_l = 1.0 + 0.42 * dp * np.sin(horn_ph)
+    horn_r = 1.0 + 0.42 * dp * np.sin(horn_ph + np.pi * 0.65)
+    drum_l = 1.0 + 0.25 * dp * np.sin(drum_ph)
+    drum_r = 1.0 + 0.25 * dp * np.sin(drum_ph + np.pi * 0.5)
+
+    wet = np.stack([
+        low[0] * drum_l + high[0] * horn_l,
+        low[1] * drum_r + high[1] * horn_r,
+    ])
+    return arr * (1.0 - m) + wet * m
+
+
+def stereo_flanger(
+    stereo: np.ndarray,
+    sr: int,
+    rate_hz: float = 0.25,
+    depth_ms: float = 2.5,
+    feedback: float = 0.5,
+    mix: float = 0.5,
+) -> np.ndarray:
+    """Apply a quadrature stereo flanger with modulated fractional delay."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    m = float(np.clip(mix, 0.0, 1.0))
+    if arr.size == 0 or m <= 0.0:
+        return arr
+    n = arr.shape[1]
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    fb = float(np.clip(feedback, -0.85, 0.85))
+    max_d = max(4, int(round((float(depth_ms) + 2.0) * 0.001 * sr)) + 4)
+    base_d = 0.0008 * float(sr)
+    sweep_d = float(np.clip(depth_ms, 0.2, 10.0)) * 0.001 * float(sr)
+
+    wet = np.zeros_like(arr)
+    for ch in range(arr.shape[0]):
+        lfo = 0.5 + 0.5 * np.sin(2.0 * np.pi * float(rate_hz) * t + ch * (np.pi / 2.0))
+        d_vec = base_d + sweep_d * lfo
+        buf = np.zeros(max_d, dtype=np.float64)
+        idx = 0
+        x_in = arr[ch]
+        y = np.empty(n, dtype=np.float64)
+        for i in range(n):
+            di = float(d_vec[i])
+            d_int = int(di)
+            frac = di - d_int
+            r0 = (idx - d_int) % max_d
+            r1 = (idx - d_int - 1) % max_d
+            delayed = buf[r0] * (1.0 - frac) + buf[r1] * frac
+            buf[idx] = float(x_in[i]) + fb * delayed
+            idx = (idx + 1) % max_d
+            y[i] = delayed
+        wet[ch] = y
+    return arr * (1.0 - 0.5 * m) + wet * (0.5 * m)
+
+
+def combulator(
+    stereo: np.ndarray,
+    sr: int,
+    freqs: tuple[float, ...] | list[float] = (220.0, 277.18, 329.63),
+    feedback: float = 0.65,
+    damp_hz: float = 4000.0,
+    mix: float = 0.45,
+) -> np.ndarray:
+    """Apply a 3-band parallel tuned comb resonator (Combulator-style)."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    m = float(np.clip(mix, 0.0, 1.0))
+    f_list = [float(f) for f in freqs if float(f) >= 20.0]
+    if arr.size == 0 or m <= 0.0 or not f_list:
+        return arr
+    acc = np.zeros_like(arr)
+    for f in f_list:
+        acc += comb_filter(arr, sr, freq_hz=f, feedback=feedback, damp_hz=damp_hz, mix=1.0)
+    acc /= float(len(f_list))
+    return arr * (1.0 - m) + acc * m
+
+
+def synth_sync_lead(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator,
+    sync_ratio: float = 2.4,
+    sync_env: float = 1.6,
+    voices: int = 2,
+    detune_cents: float = 8.0,
+    amp_attack_s: float = 0.008,
+    amp_decay_s: float = 0.22,
+    amp_sustain: float = 0.72,
+    amp_release_s: float = 0.16,
+    cutoff_hz: float = 5200.0,
+    width: float = 0.65,
+) -> np.ndarray:
+    """Synthesize a clean-room hard-sync oscillator lead with envelope-swept slave ratio."""
+    n_note = max(0, int(round(dur * sr)))
+    if n_note == 0 or sr <= 0 or freq <= 0.0:
+        return np.zeros((2, n_note), dtype=np.float64)
+    n_tail = max(0, int(round(amp_release_s * sr)))
+    n = n_note + n_tail
+
+    s_env = adsr_envelope(n, sr, attack_s=max(0.004, amp_attack_s), decay_s=max(0.08, amp_decay_s), sustain=0.25, release_s=amp_release_s, gate_samples=n_note)
+    ratio_vec = np.maximum(1.0, float(sync_ratio) + float(sync_env) * s_env)
+
+    voice_count = max(1, int(voices))
+    cents = np.linspace(-detune_cents, detune_cents, voice_count) if voice_count > 1 else np.array([0.0])
+    pans = (np.linspace(-1.0, 1.0, voice_count) * float(np.clip(width, 0.0, 1.0))) if voice_count > 1 else np.array([0.0])
+
+    out = np.zeros((2, n), dtype=np.float64)
+    for offset, pan in zip(cents, pans):
+        vf = float(freq) * (2.0 ** (float(offset) / 1200.0))
+        master_ph = (float(rng.random()) + np.arange(n, dtype=np.float64) * (vf / float(sr))) % 1.0
+        slave_ph = (master_ph * ratio_vec) % 1.0
+        wave_v = 2.0 * slave_ph - 1.0
+        angle = (float(pan) + 1.0) * np.pi / 4.0
+        out[0] += wave_v * math.cos(angle)
+        out[1] += wave_v * math.sin(angle)
+    out *= math.sqrt(2.0) / voice_count
+
+    out *= adsr_envelope(n, sr, attack_s=amp_attack_s, decay_s=amp_decay_s, sustain=amp_sustain, release_s=amp_release_s, gate_samples=n_note)
+    if float(cutoff_hz) > 0.0:
+        out = svf_filter(out, sr, float(np.clip(cutoff_hz, 40.0, 0.45 * sr)), q=0.9, mode="lp", poles=1)
+    return out
 
 
 def mseg_envelope(

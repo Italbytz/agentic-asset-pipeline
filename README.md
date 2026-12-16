@@ -87,14 +87,14 @@ Key environment variables:
     ]
     ```
   - **Tempo changes (`meta.tempo_map`)**: `[[bar, bpm], ...]` step changes at bar boundaries (bar 0 defaults to `meta.bpm`; use several steps for a ritardando). Notes tied over a change are integrated correctly; timeline times, sections, events and kicks follow the map, `timeline["tempo"]` lists the segments, and the MIDI export writes tempo meta events. Tempo-synced effect times (ping-pong delay, LFO rates) use `meta.bpm`.
-  - **Key changes (`sections[].transpose`, `sections[].key`)**: `transpose` (semitones, −24..24) modulates a section without rewriting notes — chords (split at the section boundary), lead, `extra_tracks`, free `tracks` and tonal `fx.events` are shifted during expansion, bass/arp follow the chord root, and an active `harmony` policy moves the section's root along. `key` (e.g. `"E minor"`) is exported as a MIDI key-signature event. See [`tracks/canticle_ascension.track.json`](tracks/canticle_ascension.track.json) for all three in one piece.
+  - **Key changes (`sections[].transpose`, `sections[].key`)**: `transpose` (semitones, −24..24) modulates a section without rewriting notes — chords (split at the section boundary), lead, `extra_tracks`, free `tracks` and tonal `fx.events` are shifted during expansion, bass/arp follow the chord root, and an active `harmony` policy moves the section's root along. `key` (e.g. `"E minor"`) is exported as a MIDI key-signature event. See [`tracks/originals/canticle_ascension.track.json`](tracks/originals/canticle_ascension.track.json) for all three in one piece.
   - `--viz` additionally writes `<name>_spectrogram.png` (see `audio-viz` below).
   - `sub_mix` (0..1) sets the sub-octave *mix* of `sub_pad`/`sub_bass`. `sub_octave` stays the integer octave count of `analog_lead`; before 0.3.0 a preset value of `1` turned every `sub_pad` into a pure sine one octave lower (affected `orbital_canticle`, `celestial_horizon`, `solstice_vector`).
   - Example:
     ```bash
-    render-track tracks/outrun_horizon.track.json --out-dir /tmp/out --ogg
-    render-track tracks/chronolattice.track.json --out-dir /tmp/out --ogg --midi --logic-midi
-    render-track tracks/orbital_canticle.track.json --out-dir /tmp/out --viz
+    render-track tracks/games/arcade/outrun_horizon.track.json --out-dir /tmp/out --ogg
+    render-track tracks/originals/chronolattice.track.json --out-dir /tmp/out --ogg --midi --logic-midi
+    render-track tracks/originals/orbital_canticle.track.json --out-dir /tmp/out --viz
     ```
 - **`visual_qa.py`** (CLI: `audio-viz` – Visual Audio QA for agents that cannot listen):
   - Renders a labelled PNG per WAV: log-frequency spectrogram, section boundaries and named sync events from the timeline, short-term loudness, and a per-section table (level, crest, stereo width, band shares sub/low/mid/presence/air). Pure NumPy + zlib, no plotting dependency.
@@ -121,7 +121,7 @@ Key environment variables:
   - CLI:
     ```bash
     sequence-gen --list
-    sequence-gen tracks/chronolattice.track.json --dump-resolved
+    sequence-gen tracks/originals/chronolattice.track.json --dump-resolved
     ```
 - **`harmony.py`** (CLI: `harmony-check` – Music-Theory QA Guardrails):
   - Analyzes a track's lead against an explicit root, scale/mode, and the active chord sequence.
@@ -145,8 +145,8 @@ Key environment variables:
     ```
   - CLI:
     ```bash
-    harmony-check tracks/chronolattice.track.json
-    harmony-check tracks/chronolattice.track.json --strict --json
+    harmony-check tracks/originals/chronolattice.track.json
+    harmony-check tracks/originals/chronolattice.track.json --strict --json
     ```
 - **`au_render.py` & `native/au_render_helper.c`** (CLI: `au-render` – Pillar 4: Offline AudioUnit Rendering):
   - Instantiates an installed music-device AudioUnit (Surge XT, Vital, Apple `DLSMusicDevice`) and renders it **offline** — no DAW, no GUI, no audio device, no SoundFont. MIDI is injected with `MusicDeviceMIDIEvent` and pulled with `AudioUnitRender` only.

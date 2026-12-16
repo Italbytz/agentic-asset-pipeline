@@ -150,7 +150,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         import json
 
         tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
-        bundled = sorted(tracks_dir.glob("*.track.json"))
+        bundled = sorted(tracks_dir.rglob("*.track.json"))
         self.assertGreaterEqual(len(bundled), 4)
         for p in bundled:
             data = json.loads(p.read_text(encoding="utf-8"))
@@ -324,7 +324,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
     def test_chronolattice_harmony_guardrails(self) -> None:
         tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
         spec = json.loads(
-            (tracks_dir / "chronolattice.track.json").read_text(encoding="utf-8")
+            (tracks_dir / "originals" / "chronolattice.track.json").read_text(encoding="utf-8")
         )
         report = harmony.analyze_harmony(spec)
         self.assertTrue(report["enabled"])
@@ -377,7 +377,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         hits = logic_patches.search_patches("Analog Poly Ensemble", catalog=cat)
         self.assertTrue(any("Analog Poly Ensemble" in h["library_path"] for h in hits))
         tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
-        rows = logic_patches.suggest_logic_mapping(tracks_dir / "orbital_canticle.track.json", catalog=cat)
+        rows = logic_patches.suggest_logic_mapping(tracks_dir / "originals" / "orbital_canticle.track.json", catalog=cat)
         by_path = {p["library_path"] for p in cat["patches"]}
         for r in rows:
             self.assertIn(r["patch"], by_path)
@@ -386,7 +386,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             mid_p = Path(tmp) / "sample.mid"
             tracks_dir = Path(__file__).resolve().parent.parent / "tracks"
-            track_spec.export_track_midi(tracks_dir / "cyber_boss.track.json", mid_p, split_drums=False)
+            track_spec.export_track_midi(tracks_dir / "games" / "arcade" / "cyber_boss.track.json", mid_p, split_drums=False)
 
             tracks = midi_master.split_midi_for_logic(str(mid_p))
             self.assertIn("drums_kick", tracks)
@@ -1470,7 +1470,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
         # the voice itself must be audible at the shipped track settings
         cfg = json.loads(
-            (Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json").read_text(
+            (Path(__file__).resolve().parent.parent / "tracks" / "originals" / "lattice_ignition.track.json").read_text(
                 encoding="utf-8"
             )
         )["instruments"]["lead"]
@@ -1487,7 +1487,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
 
         # and muting the lead must actually change the render
         spec = json.loads(
-            (Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json").read_text(
+            (Path(__file__).resolve().parent.parent / "tracks" / "originals" / "lattice_ignition.track.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -1594,7 +1594,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
         catalog = logic_patches.load_patch_catalog()
         by_path = {p["library_path"] for p in catalog["patches"]}
         rows = logic_patches.suggest_logic_mapping(
-            Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json",
+            Path(__file__).resolve().parent.parent / "tracks" / "originals" / "lattice_ignition.track.json",
             catalog=catalog,
         )
         lead_rows = [r for r in rows if r["track"] == "lead"]
@@ -1661,7 +1661,7 @@ class TestGodotAssetPipeline(unittest.TestCase):
             track_spec.validate_track_spec({**base, "meta": {**base["meta"], "swing": "hard"}})
 
     def test_lattice_ignition_showcase_renders_and_passes_strict_harmony(self) -> None:
-        track = Path(__file__).resolve().parent.parent / "tracks" / "lattice_ignition.track.json"
+        track = Path(__file__).resolve().parent.parent / "tracks" / "originals" / "lattice_ignition.track.json"
         if not track.is_file():
             self.skipTest("lattice_ignition.track.json is not bundled")
         spec = json.loads(track.read_text(encoding="utf-8"))

@@ -24,7 +24,7 @@ SR = 22050
 
 
 def _canticle() -> dict:
-    return json.loads((ROOT / "tracks" / "orbital_canticle.track.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "tracks" / "originals" / "orbital_canticle.track.json").read_text(encoding="utf-8"))
 
 
 def _write(spec: dict, tmp: str, name: str = "t.track.json") -> Path:
