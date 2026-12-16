@@ -39,6 +39,11 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `prism_sync_showcase.ogg` | [`prism_sync_showcase.track.json`](../../tracks/prism_sync_showcase.track.json) | `render-track` (Pure Python DSP) — `sync_lead`, `mseg`, `rotary_speaker`, `flanger`, `combulator`, `ladder` |
 | `shibuya_neon.ogg` | [`shibuya_neon.track.json`](../../tracks/shibuya_neon.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` |
 | `solstice_vector.ogg` | [`solstice_vector.track.json`](../../tracks/solstice_vector.track.json) | `render-track` (Pure Python DSP) |
+| `yard_bomber_blackout.ogg` | [`yard_bomber_blackout.track.json`](../../tracks/yard_bomber_blackout.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` (`sync_lead`, `ladder`, `flanger`) |
+| `yard_bomber_hurry.ogg` | [`yard_bomber_hurry.track.json`](../../tracks/yard_bomber_hurry.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` (`sync_lead`, `ladder`) |
+| `yard_bomber_kingston.ogg` | [`yard_bomber_kingston.track.json`](../../tracks/yard_bomber_kingston.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` (`drawbar_organ` + `rotary_speaker`) |
+| `yard_bomber_menu.ogg` | [`yard_bomber_menu.track.json`](../../tracks/yard_bomber_menu.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` |
+| `yard_bomber_standard.ogg` | [`yard_bomber_standard.track.json`](../../tracks/yard_bomber_standard.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` (`wavetable`, `flanger`) |
 
 ### Radio-Length Instrumentals (~3 min, `loop: false`)
 
