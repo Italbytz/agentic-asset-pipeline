@@ -291,6 +291,15 @@ def _apply_instrument_dsp(
                 rng=rng,
             )
             cutoff = cutoff + lfo_to_cutoff * lfo
+        if cfg.get("mseg_cutoff"):
+            mseg = dsp.mseg_envelope(
+                n_samples,
+                sr,
+                bpm=bpm,
+                points=cfg["mseg_cutoff"],
+                loop_beats=float(cfg.get("mseg_beats", 4.0)),
+            )
+            cutoff = cutoff * mseg
         if isinstance(cutoff, np.ndarray):
             cutoff = np.clip(cutoff, 20.0, 0.45 * float(sr))
 
@@ -366,6 +375,48 @@ def _apply_instrument_dsp(
             depth=float(cfg.get("phaser_depth", 0.65)),
             feedback=float(cfg.get("phaser_feedback", 0.25)),
         )
+
+    flanger_mix = float(cfg.get("flanger_mix", 0.0))
+    if flanger_mix > 0.0:
+        bus = dsp.stereo_flanger(
+            bus,
+            sr,
+            rate_hz=float(cfg.get("flanger_rate_hz", 0.25)),
+            depth_ms=float(cfg.get("flanger_depth_ms", 2.5)),
+            feedback=float(cfg.get("flanger_fb", 0.5)),
+            mix=flanger_mix,
+        )
+
+    rotary_mix = float(cfg.get("rotary_mix", 0.0))
+    if rotary_mix > 0.0:
+        bus = dsp.rotary_speaker(
+            bus,
+            sr,
+            rate_hz=float(cfg.get("rotary_rate_hz", 1.2)),
+            mix=rotary_mix,
+            depth=float(cfg.get("rotary_depth", 0.65)),
+        )
+
+    combulator_mix = float(cfg.get("combulator_mix", 0.0))
+    if combulator_mix > 0.0:
+        bus = dsp.combulator(
+            bus,
+            sr,
+            freqs=cfg.get("combulator_freqs", (220.0, 277.18, 329.63)),
+            feedback=float(cfg.get("combulator_fb", 0.65)),
+            damp_hz=float(cfg.get("combulator_damp_hz", 4000.0)),
+            mix=combulator_mix,
+        )
+
+    if cfg.get("mseg_gain"):
+        mg = dsp.mseg_envelope(
+            bus.shape[1],
+            sr,
+            bpm=bpm,
+            points=cfg["mseg_gain"],
+            loop_beats=float(cfg.get("mseg_beats", 4.0)),
+        )
+        bus = bus * np.clip(mg, 0.0, 2.0)
 
     if float(cfg.get("mono_below_hz", 0.0)) > 0.0:
         bus = dsp.mono_below(bus, sr, cutoff_hz=float(cfg["mono_below_hz"]))

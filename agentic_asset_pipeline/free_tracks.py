@@ -49,7 +49,7 @@ from .events import synth_bell
 
 FREE_SYNTHS = {
     "sine", "supersaw", "polyblep_saw", "polyblep_pulse", "analog_lead", "fm_lead", "fm_voice",
-    "pluck", "karplus_strong", "mallet", "drawbar_organ", "sub_bass", "bell", "wavetable", "sfz",
+    "pluck", "karplus_strong", "mallet", "drawbar_organ", "sub_bass", "bell", "wavetable", "sync_lead", "sfz",
     "breakbeat",
 }
 RESERVED_NAMES = {"drums", "bass", "bass_sub", "pad", "arp", "lead", "fx", "fx_events", "reverb"}
@@ -64,8 +64,9 @@ _DSP_FUNCS: dict[str, Callable[..., np.ndarray]] = {
     "drawbar_organ": dsp.synth_drawbar_organ,
     "sub_bass": dsp.synth_sub_bass,
     "wavetable": dsp.synth_wavetable,
+    "sync_lead": dsp.synth_sync_lead,
 }
-_NEEDS_RNG = {"analog_lead", "karplus_strong", "mallet", "wavetable"}
+_NEEDS_RNG = {"analog_lead", "karplus_strong", "mallet", "wavetable", "sync_lead"}
 
 
 def track_rng(seed: int, name: str) -> np.random.Generator:
