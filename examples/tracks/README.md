@@ -37,6 +37,7 @@ This directory contains **one reference `.ogg` render per specification in [`../
 | `orbital_pulse.ogg` | [`orbital_pulse.track.json`](../../tracks/orbital_pulse.track.json) | `render-track` (Pure Python DSP) |
 | `outrun_horizon.ogg` | [`outrun_horizon.track.json`](../../tracks/outrun_horizon.track.json) | `render-track` (Pure Python DSP) |
 | `prism_sync_showcase.ogg` | [`prism_sync_showcase.track.json`](../../tracks/prism_sync_showcase.track.json) | `render-track` (Pure Python DSP) — `sync_lead`, `mseg`, `rotary_speaker`, `flanger`, `combulator`, `ladder` |
+| `shibuya_neon.ogg` | [`shibuya_neon.track.json`](../../tracks/shibuya_neon.track.json) | `render-track` (Pure Python DSP) — from `gd-godot-yard-bomber` |
 | `solstice_vector.ogg` | [`solstice_vector.track.json`](../../tracks/solstice_vector.track.json) | `render-track` (Pure Python DSP) |
 
 ### Radio-Length Instrumentals (~3 min, `loop: false`)
