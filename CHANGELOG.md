@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## 0.3.0
 
 ### Added
 - **Agent self-discovery CLI flags (`render-track --schema` & `render-track --init`)**:
