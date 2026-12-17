@@ -50,6 +50,9 @@ classifiers = [
 ]
 dependencies = ["numpy>=1.24"]
 
+[project.optional-dependencies]
+graphics = ["moderngl>=5.10"]
+
 [project.urls]
 Homepage = "https://github.com/Italbytz/agentic-asset-pipeline"
 Documentation = "https://github.com/Italbytz/agentic-asset-pipeline#readme"
@@ -61,7 +64,9 @@ arcade-loop = "agentic_asset_pipeline.generate_arcade_loop:main"
 asset-doctor = "agentic_asset_pipeline.dependencies:main"
 audio-qa = "agentic_asset_pipeline.audio_qa:main"
 audio-viz = "agentic_asset_pipeline.visual_qa:main"
+av-timeline = "agentic_asset_pipeline.av_timeline:main"
 godot-shot-qa = "agentic_asset_pipeline.qa:main"
+shader-render = "agentic_asset_pipeline.shader_render:main"
 logic-patches = "agentic_asset_pipeline.logic_patches:main"
 harmony-check = "agentic_asset_pipeline.harmony:main"
 instrument-probe = "agentic_asset_pipeline.instrument_probe:main"

@@ -57,3 +57,12 @@ Supported in `patterns.rhythm`, `patterns.lead`, `patterns.bass_pattern`, `patte
 ## Deterministic Algorithmic Generators (`{"gen": "..."}`)
 
 Run `sequence-gen --list` for all 8 families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`, `euclidean`). Add `"follow_chord": true` on `lead` / `tracks[].notes` to snap generated pitches to active chord tones.
+
+## Audio-Visual Shader Loop (`av-timeline` + `shader-render`)
+
+1. Extract 60-fps audio features (`rms`, `sub`, `low`, `mid`, `high`, `onset`, `beat_phase`, `bar_phase`):
+   `av-timeline /tmp/out/<name>.wav --out /tmp/out/timeline.json --bpm 120`
+2. Smoke-check a GLSL `#version 330` fragment shader (`u_time`, `u_duration`, `u_resolution`, `u_rms`, `u_sub`, `u_low`, `u_mid`, `u_high`, `u_onset`, `u_beat_phase`, `u_bar_phase`):
+   `shader-render scene.frag --duration 60 --timeline /tmp/out/timeline.json --smoke --out-dir /tmp/smoke`
+3. Export 1080p60 MP4 (requires `moderngl` + `ffmpeg`):
+   `shader-render scene.frag --duration 60 --timeline /tmp/out/timeline.json --audio /tmp/out/<name>.wav --out output.mp4`
