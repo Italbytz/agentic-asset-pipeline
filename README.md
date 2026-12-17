@@ -118,6 +118,7 @@ Key environment variables:
        "degree": 7, "dur": 0.5, "gain": 0.92, "grid": 0.25, "follow_chord": true}
     ]
     ```
+  - **Strudel-inspired Mini-Notation (`mini_notation.py`)**: any `patterns.rhythm`, `patterns.lead`, `patterns.bass_pattern`, `patterns.arp_pattern`, or `tracks[].notes` slot also accepts compact cycle strings (`{"mini": "bd(3,8), ~ sd:0.5 ~ cp*2", "bars": [0, 8], "every": [4, "rev"]}`), supporting subdivisions (`[...]`), rests (`~`), stacking (`,`), repeats (`*N`), weights (`@W`), Euclidean rhythms (`(k,n,rot)`), and bar alternation (`<...>`).
   - CLI:
     ```bash
     sequence-gen --list

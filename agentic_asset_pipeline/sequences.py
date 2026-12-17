@@ -1039,14 +1039,38 @@ def _provenance(decl: dict[str, Any], slot_path: str, bar0: int, bar1: int, even
     }
 
 
+def _beats_per_bar(spec: dict[str, Any]) -> float:
+    ts = spec.get("meta", {}).get("time_signature", [4, 4])
+    if isinstance(ts, (list, tuple)) and len(ts) == 2 and float(ts[1]) > 0:
+        return float(ts[0]) * (4.0 / float(ts[1]))
+    return 4.0
+
+
+def _mini_provenance(decl: dict[str, Any], slot_path: str, bar0: int, bar1: int, events: int) -> dict[str, Any]:
+    return {
+        "slot": slot_path,
+        "generator": "mini_notation",
+        "family": "strudel_mini",
+        "idea": str(decl["mini"]),
+        "bars": [bar0, bar1],
+        "events": events,
+        "params": {k: v for k, v in decl.items() if k not in {"mini", "bars"}},
+    }
+
+
 def _expand_event_list(
     spec: dict[str, Any], slot: str, key: str, path: str
 ) -> tuple[list[Any], list[dict[str, Any]]]:
+    from .mini_notation import expand_mini_notation, is_mini_notation
+
     patterns = spec["patterns"]
     values = patterns.get(key)
-    if not isinstance(values, list):
+    if is_mini_notation(values):
+        values = [values]
+    elif not isinstance(values, list):
         raise SequenceError(f"{path} must be an array")
     total_bars = int(spec["meta"]["bars"])
+    beats_per_bar = _beats_per_bar(spec)
     out: list[Any] = []
     provenance: list[dict[str, Any]] = []
     for index, value in enumerate(values):
@@ -1054,6 +1078,13 @@ def _expand_event_list(
             bar0, bar1 = _bars_range(value, total_bars)
             filled = expand_generator(value, slot, _pool_for(value, spec), bar0, bar1)
             provenance.append(_provenance(value, f"{path}[{index}]", bar0, bar1, len(filled)))
+            if slot == "lead" and bool(value.get("follow_chord", False)):
+                filled = _apply_chord_projection(spec, filled, f"{path}[{index}]", provenance)
+            out.extend(filled)
+        elif is_mini_notation(value):
+            bar0, bar1 = _bars_range(value, total_bars)
+            filled = expand_mini_notation(value, slot, bar0, bar1, beats_per_bar)
+            provenance.append(_mini_provenance(value, f"{path}[{index}]", bar0, bar1, len(filled)))
             if slot == "lead" and bool(value.get("follow_chord", False)):
                 filled = _apply_chord_projection(spec, filled, f"{path}[{index}]", provenance)
             out.extend(filled)
@@ -1119,21 +1150,37 @@ def _expand_curves(spec: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str,
 
 
 def _expand_free_tracks(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Materialise generator declarations inside top-level `tracks[].notes` (slot `lead`)."""
+    """Materialise generator and mini-notation declarations inside top-level `tracks[].notes` (slot `lead`)."""
+    from .mini_notation import expand_mini_notation, is_mini_notation
+
     provenance: list[dict[str, Any]] = []
     total_bars = int(spec["meta"]["bars"])
+    beats_per_bar = _beats_per_bar(spec)
     for t_idx, track in enumerate(spec.get("tracks") or []):
-        if not isinstance(track, dict) or not isinstance(track.get("notes"), list):
+        if not isinstance(track, dict):
             continue
-        if not any(is_generator(v) for v in track["notes"]):
+        notes = track.get("notes")
+        if is_mini_notation(notes):
+            notes = [notes]
+        elif not isinstance(notes, list):
+            continue
+        if not any(is_generator(v) or is_mini_notation(v) for v in notes):
             continue
         out: list[Any] = []
-        for index, value in enumerate(track["notes"]):
+        for index, value in enumerate(notes):
             if is_generator(value):
                 path = f"tracks[{t_idx}].notes[{index}]"
                 bar0, bar1 = _bars_range(value, total_bars)
                 filled = expand_generator(value, "lead", _pool_for(value, spec), bar0, bar1)
                 provenance.append(_provenance(value, path, bar0, bar1, len(filled)))
+                if bool(value.get("follow_chord", False)):
+                    filled = _apply_chord_projection(spec, filled, path, provenance)
+                out.extend(filled)
+            elif is_mini_notation(value):
+                path = f"tracks[{t_idx}].notes[{index}]"
+                bar0, bar1 = _bars_range(value, total_bars)
+                filled = expand_mini_notation(value, "lead", bar0, bar1, beats_per_bar)
+                provenance.append(_mini_provenance(value, path, bar0, bar1, len(filled)))
                 if bool(value.get("follow_chord", False)):
                     filled = _apply_chord_projection(spec, filled, path, provenance)
                 out.extend(filled)

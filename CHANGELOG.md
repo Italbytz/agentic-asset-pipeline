@@ -3,6 +3,9 @@
 ## Unreleased (0.3.0)
 
 ### Added
+- **Strudel-inspired Mini-Notation (`mini_notation.py`, integrated in `sequences.py`)**:
+  - Compact, deterministic cycle-string preprocessor (`{"mini": "...", "bars": [start, end]}`) for `patterns.rhythm`, `patterns.lead`, `patterns.bass_pattern`, `patterns.arp_pattern`, and `tracks[].notes`.
+  - Supports subdivisions (`[...]`), rests (`~`/`-`), polyphonic stacking (`,`), repeat (`*N`), relative weights (`@W`), per-token gain (`:g`), Euclidean rhythms (`bd(3,8)`), cycle alternation (`<...>`), and periodic transforms (`"every": [interval, "rev" | "oct_up" | "oct_down"]`).
 - **Voice-to-Track-JSON importer (`voice_import.py`, CLI `voice-import`)**:
   - Pure-NumPy YIN pitch tracking (`melody` and `bass` modes) with harmony scale snapping, note merging, and `--cutoff-auto` spectral centroid automation.
   - Percussive beatbox-to-rhythm extraction (`--mode beatbox`) with interactive 3-sound calibration (`--calibrate-drums` saved to `~/.config/agentic-asset-pipeline/drum_profile.json`).
