@@ -1,0 +1,58 @@
+# agentic-asset-pipeline (LLM & Agent Reference)
+
+Code-first procedural music composition, pure-NumPy synthesizer & mastering pipeline, and automated audio/visual QA.
+No external DAW, SoundFont, or audio hardware is required for `render-track`, `harmony-check`, `audio-qa`, or `audio-viz`.
+
+## Core Closed Loop
+
+1. Write or edit `<name>.track.json`
+2. Render: `render-track <name>.track.json --out-dir /tmp/out --ogg --viz`
+3. Check harmony: `harmony-check <name>.track.json --strict --json`
+4. Check mastering QA: `audio-qa check /tmp/out/<name>.wav --strict` (target: True Peak <= -1.0 dBTP)
+5. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
+
+## Minimal `.track.json` Structure
+
+```json
+{
+  "meta": { "title": "my_track", "bpm": 120, "bars": 8, "time_signature": [4, 4], "loop_2x": true },
+  "instruments": {
+    "drums": { "style": "four_on_the_floor" },
+    "bass": { "synth": "sub_bass" },
+    "pad": { "synth": "supersaw" },
+    "arp": { "synth": "pluck" },
+    "lead": { "synth": "analog_lead" }
+  },
+  "sections": [{ "name": "main", "start_bar": 0, "end_bar": 8 }],
+  "patterns": {
+    "chords": [[[60, 64, 67], 48]],
+    "bass_pattern": [{ "mini": "0 ~ 12 [7 12]", "bars": [0, 8] }],
+    "lead": [{ "mini": "c4 [e4 g4] ~ <b4 c5>", "bars": [0, 8] }]
+  }
+}
+```
+
+## Valid Voices & Synths
+
+- `instruments.drums.style`: `none`, `half_kick`, `hats_kick`, `four_on_the_floor`, `boss_rush`, `breakbeat`, `one_drop`
+- `instruments.bass.synth`: `none`, `sub_pad`, `sub_bass`, `karplus_strong`, `pluck`, `polyblep_pulse`, `analog_lead`, `sfz`
+- `instruments.pad.synth`: `none`, `supersaw`, `drawbar_organ`, `polyblep_pulse`, `sfz`
+- `instruments.arp.synth`: `pluck`, `karplus_strong`, `mallet`, `sfz`
+- `instruments.lead.synth`: `none`, `analog_lead`, `fm_lead`, `fm_voice`, `karplus_strong`, `pluck`, `polyblep_pulse`, `mallet`, `sfz`
+- `tracks[].synth` (free tracks): `sine`, `supersaw`, `polyblep_saw`, `polyblep_pulse`, `analog_lead`, `fm_lead`, `fm_voice`, `pluck`, `karplus_strong`, `mallet`, `drawbar_organ`, `sub_bass`, `bell`, `wavetable`, `sync_lead`, `sfz`, `breakbeat`
+- `patterns.rhythm` voices (and mini aliases): `kick` (`bd`), `snare` (`sd`), `rim` (`rm`), `hat_closed` (`hh`/`ch`), `hat_open` (`oh`), `clap` (`cp`), `tom_high` (`ht`), `tom_low` (`lt`), `cowbell` (`cb`), `shaker` (`sh`)
+
+## Mini-Notation (`{"mini": "...", "bars": [start, end]}`)
+
+Supported in `patterns.rhythm`, `patterns.lead`, `patterns.bass_pattern`, `patterns.arp_pattern`, and `tracks[].notes`:
+- Space-separated steps fill 1 bar equally: `"c4 e4 g4 b4"` (or semitone offsets `"0 7 12"` for bass/arp)
+- Rests: `~` or `-`
+- Subdivisions (nestable): `"bd [hh hh] sd"`
+- Polyphonic stacking: `"bd(3,8), ~ sd:0.5 ~ cp*2"`
+- Repeat `*N`, relative weight `@W`, gain multiplier `:0.5`, Euclidean `(hits,steps[,rot])`
+- Bar alternation `<...>`: `"<[c4 e4] [f4 g4]>"`
+- Periodic transform: `"every": [4, "rev" | "oct_up" | "oct_down"]`
+
+## Deterministic Algorithmic Generators (`{"gen": "..."}`)
+
+Run `sequence-gen --list` for all 8 families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`, `euclidean`). Add `"follow_chord": true` on `lead` / `tracks[].notes` to snap generated pitches to active chord tones.

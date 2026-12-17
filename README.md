@@ -18,6 +18,52 @@ All assets (audio, 3D meshes, normal maps, QA screenshots) can be generated **re
 pip install agentic-asset-pipeline
 ```
 
+> **For AI Agents:** See [`llms.txt`](llms.txt) for a compact, token-optimized reference of the `.track.json` schema, synths, Mini-Notation, and QA gates.
+
+## Agent Quickstart (Zero External Dependencies)
+
+Compose a full, mastered loop in pure Python/NumPy without any DAW, SoundFont, or GUI. Save as `song.track.json`:
+
+```json
+{
+  "meta": { "title": "quickstart", "bpm": 124, "bars": 4, "loop_2x": true },
+  "instruments": {
+    "drums": { "style": "four_on_the_floor" },
+    "bass": { "synth": "sub_bass" },
+    "pad": { "synth": "supersaw" },
+    "arp": { "synth": "pluck" },
+    "lead": { "synth": "analog_lead" }
+  },
+  "sections": [{ "name": "A", "start_bar": 0, "end_bar": 4 }],
+  "patterns": {
+    "chords": [[[57, 60, 64], 45], [[53, 57, 60], 41]],
+    "bass_pattern": [{ "mini": "0 ~ 12 [7 12]", "bars": [0, 4] }],
+    "lead": [{ "mini": "a4 [c5 e5] ~ <g4 a4>", "bars": [0, 4] }]
+  }
+}
+```
+
+Then run the closed compose → render → QA loop:
+
+```bash
+render-track song.track.json --out-dir /tmp/out --ogg --viz
+harmony-check song.track.json --strict --json
+audio-qa check /tmp/out/quickstart.wav --strict
+```
+
+### Which CLI for What?
+
+| Goal | CLI | Notes |
+| :--- | :--- | :--- |
+| Compose & master a track from JSON | `render-track` | Pure NumPy DSP; optional `--midi --logic-midi`, `--ogg`, `--viz` |
+| Quick genre preset loop | `arcade-loop` | Ready-made game/arcade loops with 2× seamless wrap |
+| Hum / beatbox into `.track.json` | `voice-import` | Pitch-tracking (`melody`/`bass`) & drum extraction (`beatbox`) |
+| Check music theory & voice leading | `harmony-check` | Scale/chord/leap guardrails (`--strict --json`) |
+| Check loudness, True Peak, mono, glitches | `audio-qa` | `check`, `masking`, `arrangement`, `reference` |
+| Visual spectrogram for non-listening agents | `audio-viz` | Annotated PNG spectrograms & reference comparisons |
+| Master existing `.mid` or DAW stems | `midi-master` / `stem-master` | Hybrid FluidSynth/SoundFont or bounced Logic Pro stems |
+| Check optional external binaries | `asset-doctor` | Verifies `ffmpeg`, `fluidsynth`, `sox`, `blender`, `godot` |
+
 ## Dependency Diagnostics
 
 External tools are checked explicitly on first invocation of any affected pipeline. Missing binaries raise an actionable error instead of a silent no-op or raw `FileNotFoundError`.
