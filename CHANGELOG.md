@@ -3,6 +3,9 @@
 ## Unreleased (0.3.0)
 
 ### Added
+- **Agent self-discovery CLI flags (`render-track --schema` & `render-track --init`)**:
+  - `render-track --schema` prints a machine-readable JSON schema with all valid synths, drum styles, presets, event voices, and Mini-Notation operators.
+  - `render-track --init [path]` writes a valid, harmony-checked 4-bar starter `.track.json` template (or prints to stdout).
 - **Strudel-inspired Mini-Notation (`mini_notation.py`, integrated in `sequences.py`)**:
   - Compact, deterministic cycle-string preprocessor (`{"mini": "...", "bars": [start, end]}`) for `patterns.rhythm`, `patterns.lead`, `patterns.bass_pattern`, `patterns.arp_pattern`, and `tracks[].notes`.
   - Supports subdivisions (`[...]`), rests (`~`/`-`), polyphonic stacking (`,`), repeat (`*N`), relative weights (`@W`), per-token gain (`:g`), Euclidean rhythms (`bd(3,8)`), cycle alternation (`<...>`), and periodic transforms (`"every": [interval, "rev" | "oct_up" | "oct_down"]`).

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from agentic_asset_pipeline.mini_notation import expand_mini_notation, parse_note_token
 from agentic_asset_pipeline.sequences import SequenceError, expand_spec
 from agentic_asset_pipeline.track_schema import validate_track_spec
+from agentic_asset_pipeline.track_spec import main as render_track_main
 
 
 def test_note_token_parsing() -> None:
@@ -118,3 +122,22 @@ def test_expand_spec_and_validate_track_spec_integration() -> None:
 def test_invalid_mini_notation_raises(expr: str) -> None:
     with pytest.raises(SequenceError):
         expand_mini_notation({"mini": expr}, "lead", 0, 1, 4.0)
+
+
+def test_render_track_schema_and_init_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert render_track_main(["--schema"]) == 0
+    schema = json.loads(capsys.readouterr().out)
+    assert schema["schema_version"] == 1
+    assert "four_on_the_floor" in schema["enums"]["drum_styles"]
+    assert "bd" in schema["mini_notation"]["rhythm_aliases"]
+
+    assert render_track_main(["--init"]) == 0
+    starter_stdout = json.loads(capsys.readouterr().out)
+    validate_track_spec(expand_spec(starter_stdout))
+
+    out_file = tmp_path / "my_demo.track.json"
+    assert render_track_main(["--init", str(out_file)]) == 0
+    capsys.readouterr()
+    loaded = json.loads(out_file.read_text(encoding="utf-8"))
+    assert loaded["meta"]["title"] == "my_demo"
+    validate_track_spec(expand_spec(loaded))

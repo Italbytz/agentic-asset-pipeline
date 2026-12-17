@@ -5,11 +5,12 @@ No external DAW, SoundFont, or audio hardware is required for `render-track`, `h
 
 ## Core Closed Loop
 
-1. Write or edit `<name>.track.json`
-2. Render: `render-track <name>.track.json --out-dir /tmp/out --ogg --viz`
-3. Check harmony: `harmony-check <name>.track.json --strict --json`
-4. Check mastering QA: `audio-qa check /tmp/out/<name>.wav --strict` (target: True Peak <= -1.0 dBTP)
-5. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
+1. Inspect capabilities or bootstrap a template: `render-track --schema` / `render-track --init <name>.track.json`
+2. Write or edit `<name>.track.json`
+3. Render: `render-track <name>.track.json --out-dir /tmp/out --ogg --viz`
+4. Check harmony: `harmony-check <name>.track.json --strict --json`
+5. Check mastering QA: `audio-qa check /tmp/out/<name>.wav --strict` (target: True Peak <= -1.0 dBTP)
+6. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
 
 ## Minimal `.track.json` Structure
 
