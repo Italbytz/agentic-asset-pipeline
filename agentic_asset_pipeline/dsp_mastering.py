@@ -757,6 +757,8 @@ def synth_additive_saw(
     rng: np.random.Generator | None = None,
     cutoff_hz: float = 2200.0,
     cutoff_end_hz: float | None = None,
+    cutoff_env_hz: float = 0.0,
+    cutoff_decay_s: float = 0.12,
     res: float = 0.15,
     cents: float = 0.0,
     odd: bool = False,
@@ -779,10 +781,12 @@ def synth_additive_saw(
     fc0 = max(40.0, float(cutoff_hz))
     if cutoff_end_hz is not None:
         fc = np.geomspace(fc0, max(40.0, float(cutoff_end_hz)), n)
-        fc_top = float(max(fc0, float(cutoff_end_hz)))
     else:
         fc = fc0
-        fc_top = fc0
+    if float(cutoff_env_hz) > 0.0:
+        tau = max(0.005, float(cutoff_decay_s))
+        fc = fc + float(cutoff_env_hz) * np.exp(-t / tau)
+    fc_top = float(np.max(fc))
 
     out = np.zeros(n, dtype=np.float64)
     max_harm = min(int(kmax), int((sr * 0.45) / f))

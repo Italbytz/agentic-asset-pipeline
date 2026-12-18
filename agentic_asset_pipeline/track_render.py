@@ -873,6 +873,8 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                                 rng,
                                 cutoff_hz=float(bass_cfg.get("cutoff_hz", 900.0)),
                                 cutoff_end_hz=float(bass_cfg["cutoff_end_hz"]) if "cutoff_end_hz" in bass_cfg else None,
+                                cutoff_env_hz=float(bass_cfg.get("cutoff_env_hz", 0.0)),
+                                cutoff_decay_s=float(bass_cfg.get("cutoff_decay_s", 0.11)),
                                 res=float(bass_cfg.get("res", 0.25)),
                                 amp_attack_s=float(bass_cfg.get("amp_attack_s", 0.005)),
                                 amp_decay_s=float(bass_cfg.get("amp_decay_s", 0.12)),
@@ -1077,6 +1079,8 @@ def _stage_lead(ctx: SimpleNamespace) -> None:
                     rng,
                     cutoff_hz=float(lead_cfg.get("cutoff_hz", 3200.0)),
                     cutoff_end_hz=float(lead_cfg["cutoff_end_hz"]) if "cutoff_end_hz" in lead_cfg else None,
+                    cutoff_env_hz=float(lead_cfg.get("cutoff_env_hz", 0.0)),
+                    cutoff_decay_s=float(lead_cfg.get("cutoff_decay_s", 0.22)),
                     res=float(lead_cfg.get("res", 0.2)),
                     vib=float(lead_cfg.get("vib", 0.004)),
                     amp_attack_s=float(lead_cfg.get("amp_attack_s", 0.008)),
@@ -1483,6 +1487,22 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
         fade_env *= np.clip((loop_dur - t_out) / 0.25, 0.0, 1.0)
         out_raw = out_raw * fade_env
         stems = {name: arr * fade_env for name, arr in stems.items()}
+
+    if fx_cfg.get("breath_cuts"):
+        origin_t = tb.bar_start(req_start) if bars_range is not None else 0.0
+        n_out_raw = out_raw.shape[1]
+        for cut_spec in fx_cfg["breath_cuts"]:
+            cut_bar = int(cut_spec["bar"])
+            cut_sec = float(cut_spec.get("sec", 0.22))
+            t_end = tb.bar_start(cut_bar) - origin_t
+            t_start = t_end - cut_sec
+            i0 = max(0, int(round(t_start * sr)))
+            i1 = min(n_out_raw, int(round(t_end * sr)))
+            if i1 > i0:
+                ramp = np.linspace(1.0, 0.0, i1 - i0) ** 2
+                out_raw[:, i0:i1] *= ramp
+                for arr in stems.values():
+                    arr[:, i0:i1] *= ramp
 
     if np.any(fx_post):
         if bars_range is not None:

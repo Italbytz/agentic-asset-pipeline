@@ -84,6 +84,21 @@ class TestFableDspUpgrades(unittest.TestCase):
         self.assertEqual(placed, 2)
         self.assertGreater(float(np.max(np.abs(buf[:, sr : sr * 3]))), 0.05)
 
+    def test_additive_saw_exp_decay_and_breath_cuts(self) -> None:
+        sr = 22050
+        rng = np.random.default_rng(9)
+        sig_env = dsp.synth_additive_saw(110.0, 0.4, sr, rng, cutoff_hz=200.0, cutoff_env_hz=2400.0, cutoff_decay_s=0.06)
+        self.assertEqual(sig_env.shape, (int(0.4 * sr),))
+        self.assertGreater(float(np.max(np.abs(sig_env[: sr // 10]))), float(np.max(np.abs(sig_env[-sr // 10 :]))) * 0.5)
+
+        spec = build_starter_track(title="breath_cut_test")
+        spec["meta"]["loop_2x"] = False
+        spec["fx"] = {"breath_cuts": [{"bar": 2, "sec": 0.25}]}
+        audio, _tl = render_track_spec(spec, sr=sr)
+        # Right before bar 2 (t = 4.0 s), the mix should be ramped down to near zero
+        i_cut = int(3.995 * sr)
+        self.assertLess(float(np.max(np.abs(audio[:, i_cut - 10 : i_cut]))), 0.02)
+
 
 if __name__ == "__main__":
     unittest.main()

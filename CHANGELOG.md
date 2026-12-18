@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+### Added
+- **Exponential filter envelope for `additive_saw`** (`cutoff_env_hz`, `cutoff_decay_s` in `dsp_mastering.synth_additive_saw` and `track_render.py`).
+- **Pre-drop master breath cuts** (`fx.breath_cuts`: `[{"bar": int, "sec": float}]` in `track_render.py` and `track_schema.py`).
+- **Demoscene catalog additions**: Ported *Claude Fable 5.2* compositions `tesseract_tide` and `mote` into `tracks/games/demoscene/` and rendered reference `.ogg`s in `examples/tracks/games/demoscene/` (both verified via `audio-qa check --strict`, `harmony-check --strict`, and `audio-qa stem-matrix`).
+
 ## 0.4.0
 
 ### Added

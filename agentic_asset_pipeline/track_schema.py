@@ -363,6 +363,17 @@ def validate_track_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < bars for v in vals
             ):
                 raise TrackSpecError(f"fx.{key} must be an array of bar indices in [0, {bars})")
+    if "breath_cuts" in fx_spec:
+        cuts = fx_spec["breath_cuts"]
+        if not isinstance(cuts, list):
+            raise TrackSpecError("fx.breath_cuts must be an array")
+        for ci, cs in enumerate(cuts):
+            if not isinstance(cs, dict) or isinstance(cs.get("bar"), bool) or not isinstance(cs.get("bar"), int):
+                raise TrackSpecError(f"fx.breath_cuts[{ci}].bar must be an integer bar index")
+            if not 0 < cs["bar"] <= bars:
+                raise TrackSpecError(f"fx.breath_cuts[{ci}].bar must be in (0, {bars}]")
+            if "sec" in cs and (isinstance(cs["sec"], bool) or not isinstance(cs["sec"], (int, float)) or float(cs["sec"]) <= 0.0):
+                raise TrackSpecError(f"fx.breath_cuts[{ci}].sec must be a positive number")
     track_errors = validate_tracks(spec.get("tracks"), bars, beats_per_bar)
     track_names = {t.get("name") for t in spec.get("tracks") or [] if isinstance(t, dict)}
     for s_idx, sec in enumerate(sections):
