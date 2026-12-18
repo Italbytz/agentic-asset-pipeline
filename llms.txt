@@ -70,8 +70,10 @@ Run `sequence-gen --list` for all 8 families (`arrangement_sweep`, `order_stat`,
    `shader-render scene.frag --duration 60 --timeline /tmp/out/timeline.json --smoke --out-dir /tmp/smoke`
 3. Export 1080p60 MP4 (requires `moderngl` + `ffmpeg`):
    `shader-render scene.frag --duration 60 --timeline /tmp/out/timeline.json --audio /tmp/out/<name>.wav --out output.mp4`
-4. Procedural point clouds & ODE data textures (for MultiMesh / shaders):
+4. Procedural point clouds, ODE data textures, blue-noise LUTs, & tileable PBR sets:
    `pointcloud-text "MOTE" --out /tmp/out/text_points.json --count 8192`
    `data-texture --generator lorenz --width 128 --height 128 --out-bin /tmp/out/lorenz.bin --preview-png /tmp/out/lorenz.png`
+   `noise-lut --size 64 --out-png /tmp/out/blue_noise_64.png`
+   `pbr-texture --preset coral --size 256 --out-dir /tmp/out/pbr`
 5. Fast multi-timestamp Godot QA (for scenes supporting stateless `--shots` seeking):
    `godot-shot-qa --project . --scene res://main.tscn --times 1,12.5,38 --fast-shots --out /tmp/shots`

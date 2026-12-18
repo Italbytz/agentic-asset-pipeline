@@ -198,7 +198,19 @@ def _rk4_attractor(
     return rgba
 
 
-ATTRACTOR_GENERATORS = ("lorenz", "rossler", "aizawa", "lissajous")
+ATTRACTOR_GENERATORS = (
+    "lorenz",
+    "rossler",
+    "aizawa",
+    "lissajous",
+    "clifford",
+    "dejong",
+    "sierpinski",
+    "barnsley",
+    "hopalong",
+    "gingerbreadman",
+    "rippling_wave",
+)
 
 
 def generate_data_texture(
@@ -206,10 +218,12 @@ def generate_data_texture(
     *,
     width: int = 128,
     height: int = 128,
+    seed: int = 7,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Generate a precomputed RGBA32F data texture (height, width, 4) for ODE attractors or 3D curves."""
+    """Generate a precomputed RGBA32F data texture (height, width, 4) for ODE attractors, IFS, or 3D surfaces."""
     count = max(1, int(width) * int(height))
     name = generator.lower().strip()
+    rng = np.random.default_rng(seed)
     if name == "lorenz":
         def _lorenz(p: np.ndarray) -> np.ndarray:
             return np.array([10.0 * (p[1] - p[0]), p[0] * (28.0 - p[2]) - p[1], p[0] * p[1] - (8.0 / 3.0) * p[2]])
@@ -237,6 +251,99 @@ def generate_data_texture(
         flat = np.zeros((count, 4), dtype=np.float32)
         flat[:, :3] = xyz.astype(np.float32)
         flat[:, 3] = np.clip(spd / max(float(np.max(spd)), 1e-9), 0.0, 1.0).astype(np.float32)
+    elif name == "clifford":
+        a, b, c, d = -1.4, 1.6, 1.0, 0.7
+        x, y = 0.1, 0.1
+        pts = np.zeros((count, 2), dtype=np.float64)
+        for i in range(count):
+            nx = np.sin(a * y) + c * np.cos(a * x)
+            ny = np.sin(b * x) + d * np.cos(b * y)
+            x, y = nx, ny
+            pts[i] = (x, y)
+        scale = max(float(np.max(np.abs(pts))), 1e-6)
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, :2] = (pts / scale).astype(np.float32)
+        flat[:, 3] = np.clip(np.linalg.norm(pts, axis=1) / scale, 0.0, 1.0).astype(np.float32)
+    elif name == "dejong":
+        a, b, c, d = 1.4, -2.3, 2.4, -2.1
+        x, y = 0.1, 0.1
+        pts = np.zeros((count, 2), dtype=np.float64)
+        for i in range(count):
+            nx = np.sin(a * y) - np.cos(b * x)
+            ny = np.sin(c * x) - np.cos(d * y)
+            x, y = nx, ny
+            pts[i] = (x, y)
+        scale = max(float(np.max(np.abs(pts))), 1e-6)
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, :2] = (pts / scale).astype(np.float32)
+        flat[:, 3] = np.clip(np.linalg.norm(pts, axis=1) / scale, 0.0, 1.0).astype(np.float32)
+    elif name == "sierpinski":
+        verts = np.array([[0.0, 0.95], [-0.95, -0.75], [0.95, -0.75]], dtype=np.float64)
+        choices = rng.integers(0, 3, size=count)
+        pts = np.zeros((count, 2), dtype=np.float64)
+        p = np.array([0.0, 0.0], dtype=np.float64)
+        for i, c in enumerate(choices):
+            p = 0.5 * (p + verts[c])
+            pts[i] = p
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, :2] = pts.astype(np.float32)
+        flat[:, 3] = (choices / 2.0).astype(np.float32)
+    elif name == "barnsley":
+        probs = rng.random(count)
+        pts = np.zeros((count, 2), dtype=np.float64)
+        x, y = 0.0, 0.0
+        for i, r in enumerate(probs):
+            if r < 0.01:
+                x, y = 0.0, 0.16 * y
+            elif r < 0.86:
+                x, y = 0.85 * x + 0.04 * y, -0.04 * x + 0.85 * y + 1.6
+            elif r < 0.93:
+                x, y = 0.20 * x - 0.26 * y, 0.23 * x + 0.22 * y + 1.6
+            else:
+                x, y = -0.15 * x + 0.28 * y, 0.26 * x + 0.24 * y + 0.44
+            pts[i] = (x * 0.36, (y - 5.0) * 0.19)
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, :2] = pts.astype(np.float32)
+        flat[:, 3] = np.clip((pts[:, 1] + 1.0) * 0.5, 0.0, 1.0).astype(np.float32)
+    elif name == "hopalong":
+        a, b, c = 2.0, 1.0, 0.0
+        x, y = 0.1, 0.0
+        pts = np.zeros((count, 2), dtype=np.float64)
+        for i in range(count):
+            sgn = 1.0 if x >= 0.0 else -1.0
+            nx = y - sgn * np.sqrt(abs(b * x - c))
+            ny = a - x
+            x, y = nx, ny
+            pts[i] = (x, y)
+        scale = max(float(np.percentile(np.abs(pts), 99.5)), 1e-6)
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, :2] = (pts / scale).astype(np.float32)
+        flat[:, 3] = np.clip(np.linalg.norm(pts, axis=1) / scale, 0.0, 1.0).astype(np.float32)
+    elif name == "gingerbreadman":
+        x, y = -0.1, 0.0
+        pts = np.zeros((count, 2), dtype=np.float64)
+        for i in range(count):
+            nx = 1.0 - y + abs(x)
+            ny = x
+            x, y = nx, ny
+            pts[i] = (x, y)
+        center = np.median(pts, axis=0)
+        scale = max(float(np.percentile(np.abs(pts - center), 99.5)), 1e-6)
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, :2] = ((pts - center) / scale).astype(np.float32)
+        flat[:, 3] = np.clip(np.linalg.norm(pts - center, axis=1) / scale, 0.0, 1.0).astype(np.float32)
+    elif name == "rippling_wave":
+        gx = np.linspace(-1.0, 1.0, int(width), dtype=np.float64)
+        gz = np.linspace(-1.0, 1.0, int(height), dtype=np.float64)
+        xx, zz = np.meshgrid(gx, gz)
+        r1 = np.sqrt((xx - 0.25) ** 2 + (zz + 0.15) ** 2) * 14.0
+        r2 = np.sqrt((xx + 0.35) ** 2 + (zz - 0.2) ** 2) * 14.0
+        yy = 0.32 * np.sin(r1) / (1.0 + 0.35 * r1) + 0.22 * np.sin(r2) / (1.0 + 0.35 * r2)
+        flat = np.zeros((count, 4), dtype=np.float32)
+        flat[:, 0] = xx.reshape(-1).astype(np.float32)
+        flat[:, 1] = yy.reshape(-1).astype(np.float32)
+        flat[:, 2] = zz.reshape(-1).astype(np.float32)
+        flat[:, 3] = np.clip((yy.reshape(-1) + 0.45) / 0.9, 0.0, 1.0).astype(np.float32)
     else:
         raise ValueError(f"Unknown generator {generator!r}; expected one of {ATTRACTOR_GENERATORS}")
 
@@ -312,5 +419,55 @@ def main_data_texture(argv: list[str] | None = None) -> int:
         write_png(args.preview_png, rgb)
         meta["preview_png"] = str(args.preview_png)
 
+    print(json.dumps(meta))
+    return 0
+
+
+def generate_blue_noise_lut(size: int = 64, *, seed: int = 7, iterations: int = 24) -> np.ndarray:
+    """Generate a tileable 2D uniform blue-noise LUT (size, size) in float32 [0, 1)."""
+    n = max(8, int(size))
+    rng = np.random.default_rng(seed)
+    arr = rng.random((n, n), dtype=np.float64)
+    fy = np.fft.fftfreq(n, d=1.0 / n)
+    fx = np.fft.rfftfreq(n, d=1.0 / n)
+    rad2 = fy[:, None] ** 2 + fx[None, :] ** 2
+    sigma = max(1.5, n * 0.12)
+    hp_filter = 1.0 - np.exp(-rad2 / (2.0 * sigma * sigma))
+    ranks = np.linspace(0.0, 1.0, n * n, endpoint=False, dtype=np.float64)
+
+    for _ in range(max(1, int(iterations))):
+        filtered = np.fft.irfft2(np.fft.rfft2(arr) * hp_filter, s=(n, n))
+        order = np.argsort(filtered.reshape(-1), kind="mergesort")
+        equalized = np.empty(n * n, dtype=np.float64)
+        equalized[order] = ranks
+        arr = equalized.reshape((n, n))
+
+    return arr.astype(np.float32)
+
+
+def main_noise_lut(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate a tileable 2D blue-noise LUT for dithering & raymarching.")
+    parser.add_argument("--size", type=int, default=64, help="Square LUT resolution in px (default: 64)")
+    parser.add_argument("--seed", type=int, default=7, help="RNG seed (default: 7)")
+    parser.add_argument("--out-png", default=None, help="Output 8-bit grayscale PNG path")
+    parser.add_argument("--out-bin", default=None, help="Output raw float32 .bin path")
+    args = parser.parse_args(argv)
+
+    if not args.out_png and not args.out_bin:
+        parser.error("At least one of --out-png or --out-bin is required")
+
+    lut = generate_blue_noise_lut(size=args.size, seed=args.seed)
+    meta: dict[str, Any] = {"size": int(args.size), "format": "R32F", "mean": round(float(np.mean(lut)), 4)}
+    if args.out_png:
+        p_png = Path(args.out_png)
+        p_png.parent.mkdir(parents=True, exist_ok=True)
+        gray = np.clip(lut * 255.0, 0.0, 255.0).astype(np.uint8)
+        write_png(p_png, np.repeat(gray[:, :, None], 3, axis=2))
+        meta["out_png"] = str(p_png)
+    if args.out_bin:
+        p_bin = Path(args.out_bin)
+        p_bin.parent.mkdir(parents=True, exist_ok=True)
+        p_bin.write_bytes(lut.tobytes())
+        meta["out_bin"] = str(p_bin)
     print(json.dumps(meta))
     return 0

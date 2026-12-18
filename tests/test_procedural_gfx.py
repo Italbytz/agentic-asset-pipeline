@@ -13,11 +13,14 @@ import numpy as np
 from agentic_asset_pipeline import qa
 from agentic_asset_pipeline.procedural_gfx import (
     ATTRACTOR_GENERATORS,
+    generate_blue_noise_lut,
     generate_data_texture,
     generate_text_pointcloud,
     main_data_texture,
+    main_noise_lut,
     main_pointcloud_text,
 )
+from agentic_asset_pipeline.textures import PBR_PRESETS, main_pbr_texture
 from agentic_asset_pipeline.visual_qa import write_png
 
 
@@ -116,6 +119,27 @@ class TestProceduralGfxAndFastShots(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
+
+    def test_blue_noise_lut_and_pbr_textures(self) -> None:
+        lut = generate_blue_noise_lut(size=32, seed=7)
+        self.assertEqual(lut.shape, (32, 32))
+        self.assertEqual(lut.dtype, np.float32)
+        self.assertAlmostEqual(float(np.mean(lut)), 0.5, delta=0.02)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lut_png = Path(tmp) / "bn.png"
+            lut_bin = Path(tmp) / "bn.bin"
+            rc = main_noise_lut(["--size", "32", "--out-png", str(lut_png), "--out-bin", str(lut_bin)])
+            self.assertEqual(rc, 0)
+            self.assertTrue(lut_png.is_file())
+            self.assertEqual(lut_bin.stat().st_size, 32 * 32 * 4)
+
+            for preset in PBR_PRESETS:
+                out_dir = Path(tmp) / preset
+                rc_pbr = main_pbr_texture(["--preset", preset, "--size", "64", "--out-dir", str(out_dir)])
+                self.assertEqual(rc_pbr, 0)
+                for suffix in ("albedo", "normal", "roughness", "height"):
+                    self.assertTrue((out_dir / f"{preset}_{suffix}.png").is_file())
 
 
 if __name__ == "__main__":

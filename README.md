@@ -235,7 +235,8 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 ## Examples (`examples/`)
 
-`examples/` is organized into three directories:
+`examples/` is organized into four directories:
 - [`examples/instruments/`](examples/instruments/) — audio previews of the calibrated synth presets and drum kits.
 - [`examples/tracks/`](examples/tracks/README.md) — one DAW-free reference `.ogg` render per specification in [`tracks/`](tracks/), documenting the workflow used (`render-track` in Pure Python DSP or `midi-master` with `GeneralUser-GS.sf2`) and how to go even further with a pro DAW + `stem-master`.
+- [`examples/graphics/`](examples/graphics/README.md) — procedural `data-texture` ODE attractors, `pointcloud-text` blue-noise typography, AV-envelope sheets, and an audio-reactive GLSL shader (`tesseract_tide.frag`) for `shader-render`.
 - [`examples/godot/score.gd`](examples/godot/score.gd) — Godot `RefCounted` helper for consuming `<name>_score.json` exported via `render-track --export-score`.

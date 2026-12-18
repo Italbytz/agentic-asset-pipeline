@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+### Added
+- **Pure-NumPy tileable PBR texture generator (`pbr-texture`, `textures.py`)**: Seamless `albedo`, tangent-space `normal`, `roughness`, and `height` PNG sets for `stone`, `water`, `coral` (Gray-Scott reaction-diffusion), and `lava` without ImageMagick.
+- **2D Blue-Noise LUT (`noise-lut`, `procedural_gfx.py`)**: Tileable uniform 2D blue-noise LUTs (`float32` `.bin` and 8-bit `.png`) via iterative FFT high-pass and rank equalization.
+- **Extended `data-texture` generators**: Added `clifford`, `dejong`, `sierpinski`, `barnsley`, `hopalong`, `gingerbreadman`, and `rippling_wave` (11 generators total).
+- **Procedural Graphics Showcase (`examples/graphics/`)**: Added `render_showcase.py`, `tesseract_tide.frag`, and rendered showcase PNGs (`attractors_triptych.png`, `mote_pointcloud.png`, `tesseract_tide_av_sheet.png`, `classic_five_hdr.png`, `clifford_dejong_hdr.png`, `pbr_textures_grid.png`, `blue_noise_64.png`).
+
 ## 0.4.1
 
 ### Added
