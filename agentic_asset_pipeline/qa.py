@@ -143,6 +143,38 @@ def capture_scene_shot(
         return res.returncode == 0 and out_path.is_file()
 
 
+def capture_scene_shots_fast(
+    project_dir: str | Path,
+    entry_scene: str,
+    times: Sequence[float],
+    out_dir: str | Path,
+    *,
+    godot_bin: str = "godot",
+    protocol: str = "dir_and_times",
+) -> list[Path]:
+    """Capture multiple timestamps in a single Godot launch for scenes with stateless `--shots` seeking."""
+    proj = Path(project_dir).resolve()
+    dest = Path(out_dir).resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    godot_executable = require_executable(
+        "godot",
+        "capturing fast Godot screenshots",
+        override=godot_bin,
+        env_var="GODOT_BIN",
+    )
+    times_csv = ",".join(f"{float(t):g}" for t in times)
+    if protocol == "times_and_out":
+        user_args = [f"--shots={times_csv}", f"--out={dest}"]
+    else:
+        user_args = [f"--shots={dest}", f"--shot-times={times_csv}"]
+
+    cmd = [godot_executable, "--path", str(proj), entry_scene, "--", *user_args]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        return []
+    return sorted(dest.glob("*.png"))
+
+
 def _transcode_video(raw_avi: Path, out_video: Path, wait_sec: float, fps: int) -> bool:
     ext = out_video.suffix.lower()
     if ext not in VIDEO_EXTENSIONS:
@@ -430,6 +462,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", help="Output PNG/video file (--scene) or directory (--gallery / --times)")
     parser.add_argument("--wait", type=float, default=None, help="Seconds to wait before capture (default: 2.0 PNG, 0.0 video)")
     parser.add_argument("--times", default=None, help="Comma-separated wait timestamps (e.g. 0.5,2.0,5.0) for multi-shot --scene capture")
+    parser.add_argument(
+        "--fast-shots",
+        action="store_true",
+        help="Single-launch stateless seeking for scenes supporting `--shots=<dir> --shot-times=<t1,t2,...>`",
+    )
+    parser.add_argument(
+        "--shot-protocol",
+        default="dir_and_times",
+        choices=("dir_and_times", "times_and_out"),
+        help="CLI flag convention used with --fast-shots (default: dir_and_times)",
+    )
     parser.add_argument("--min-diff", type=float, default=0.015, help="Minimum RMS difference between consecutive shots (default: 0.015)")
     parser.add_argument("--json", action="store_true", help="Emit JSON output for --analyze")
     parser.add_argument("--duration", type=float, default=6.0, help="Video duration in seconds (default: 6.0)")
@@ -457,14 +500,27 @@ def main(argv: list[str] | None = None) -> int:
         times = [float(t.strip()) for t in args.times.split(",") if t.strip()]
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
-        captured: list[Path] = []
-        for idx, wt in enumerate(times):
-            shot_p = out_dir / f"shot_{idx:02d}_{wt:.2f}s.png"
-            ok = capture_scene_shot(args.project, args.scene, shot_p, wait_sec=wt, godot_bin=args.godot)
-            print(f"  [{'OK' if ok else 'ERR'}] t={wt:.2f}s -> {shot_p}")
-            if not ok:
+        if args.fast_shots:
+            captured = capture_scene_shots_fast(
+                args.project,
+                args.scene,
+                times,
+                out_dir,
+                godot_bin=args.godot,
+                protocol=args.shot_protocol,
+            )
+            if not captured:
+                print(f"  [ERR] fast-shots produced no PNGs in {out_dir}")
                 return 1
-            captured.append(shot_p)
+        else:
+            captured = []
+            for idx, wt in enumerate(times):
+                shot_p = out_dir / f"shot_{idx:02d}_{wt:.2f}s.png"
+                ok = capture_scene_shot(args.project, args.scene, shot_p, wait_sec=wt, godot_bin=args.godot)
+                print(f"  [{'OK' if ok else 'ERR'}] t={wt:.2f}s -> {shot_p}")
+                if not ok:
+                    return 1
+                captured.append(shot_p)
         report = compare_shots(captured, min_diff_rms=args.min_diff)
         print(json.dumps(report, indent=2))
         return 0 if report["passed"] else 1

@@ -48,7 +48,7 @@ from . import sfz_sampler
 from .events import synth_bell
 
 FREE_SYNTHS = {
-    "sine", "supersaw", "polyblep_saw", "polyblep_pulse", "analog_lead", "fm_lead", "fm_voice",
+    "sine", "supersaw", "polyblep_saw", "polyblep_pulse", "analog_lead", "additive_saw", "fm_lead", "fm_voice",
     "pluck", "karplus_strong", "mallet", "drawbar_organ", "sub_bass", "bell", "wavetable", "sync_lead", "sfz",
     "breakbeat",
 }
@@ -56,6 +56,7 @@ RESERVED_NAMES = {"drums", "bass", "bass_sub", "pad", "arp", "lead", "fx", "fx_e
 _ENVELOPED = {"sine", "supersaw", "polyblep_saw", "polyblep_pulse"}
 _DSP_FUNCS: dict[str, Callable[..., np.ndarray]] = {
     "analog_lead": dsp.synth_analog_lead,
+    "additive_saw": dsp.synth_additive_saw,
     "fm_lead": dsp.synth_fm_lead,
     "fm_voice": dsp.synth_fm_voice,
     "pluck": dsp.synth_pluck,
@@ -66,7 +67,7 @@ _DSP_FUNCS: dict[str, Callable[..., np.ndarray]] = {
     "wavetable": dsp.synth_wavetable,
     "sync_lead": dsp.synth_sync_lead,
 }
-_NEEDS_RNG = {"analog_lead", "karplus_strong", "mallet", "wavetable", "sync_lead"}
+_NEEDS_RNG = {"analog_lead", "additive_saw", "karplus_strong", "mallet", "wavetable", "sync_lead"}
 
 
 def track_rng(seed: int, name: str) -> np.random.Generator:

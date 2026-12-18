@@ -7,10 +7,11 @@ No external DAW, SoundFont, or audio hardware is required for `render-track`, `h
 
 1. Inspect capabilities or bootstrap a template: `render-track --schema` / `render-track --init <name>.track.json`
 2. Write or edit `<name>.track.json`
-3. Render: `render-track <name>.track.json --out-dir /tmp/out --ogg --viz`
+3. Render: `render-track <name>.track.json --out-dir /tmp/out --ogg --viz` (add `--export-score` for Godot/shader AV score JSON)
 4. Check harmony: `harmony-check <name>.track.json --strict --json`
 5. Check mastering QA: `audio-qa check /tmp/out/<name>.wav --strict` (target: True Peak <= -1.0 dBTP)
-6. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
+6. Check arrangement energy: `audio-qa stem-matrix <name>.track.json` (Section-x-Stem RMS in dBFS)
+7. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
 
 ## Minimal `.track.json` Structure
 
@@ -36,11 +37,12 @@ No external DAW, SoundFont, or audio hardware is required for `render-track`, `h
 ## Valid Voices & Synths
 
 - `instruments.drums.style`: `none`, `half_kick`, `hats_kick`, `four_on_the_floor`, `boss_rush`, `breakbeat`, `one_drop`
-- `instruments.bass.synth`: `none`, `sub_pad`, `sub_bass`, `karplus_strong`, `pluck`, `polyblep_pulse`, `analog_lead`, `sfz`
-- `instruments.pad.synth`: `none`, `supersaw`, `drawbar_organ`, `polyblep_pulse`, `sfz`
+- `instruments.bass.synth`: `none`, `sub_pad`, `sub_bass`, `karplus_strong`, `pluck`, `polyblep_pulse`, `analog_lead`, `additive_saw`, `sfz`
+- `instruments.pad.synth`: `none`, `supersaw`, `drawbar_organ`, `polyblep_pulse`, `additive_saw`, `sfz`
 - `instruments.arp.synth`: `pluck`, `karplus_strong`, `mallet`, `sfz`
-- `instruments.lead.synth`: `none`, `analog_lead`, `fm_lead`, `fm_voice`, `karplus_strong`, `pluck`, `polyblep_pulse`, `mallet`, `sfz`
-- `tracks[].synth` (free tracks): `sine`, `supersaw`, `polyblep_saw`, `polyblep_pulse`, `analog_lead`, `fm_lead`, `fm_voice`, `pluck`, `karplus_strong`, `mallet`, `drawbar_organ`, `sub_bass`, `bell`, `wavetable`, `sync_lead`, `sfz`, `breakbeat`
+- `instruments.lead.synth`: `none`, `analog_lead`, `additive_saw`, `fm_lead`, `fm_voice`, `karplus_strong`, `pluck`, `polyblep_pulse`, `mallet`, `sfz`
+- `tracks[].synth` (free tracks): `sine`, `supersaw`, `polyblep_saw`, `polyblep_pulse`, `analog_lead`, `additive_saw`, `fm_lead`, `fm_voice`, `pluck`, `karplus_strong`, `mallet`, `drawbar_organ`, `sub_bass`, `bell`, `wavetable`, `sync_lead`, `sfz`, `breakbeat`
+- `fx.events[].voice`: `bell`, `impact`, `riser`, `crash`, `sub_drop`, `tone_rise`, `swell`, `reverse_swell`, `wind`, `marker`
 - `patterns.rhythm` voices (and mini aliases): `kick` (`bd`), `snare` (`sd`), `rim` (`rm`), `hat_closed` (`hh`/`ch`), `hat_open` (`oh`), `clap` (`cp`), `tom_high` (`ht`), `tom_low` (`lt`), `cowbell` (`cb`), `shaker` (`sh`)
 
 ## Mini-Notation (`{"mini": "...", "bars": [start, end]}`)
@@ -58,11 +60,18 @@ Supported in `patterns.rhythm`, `patterns.lead`, `patterns.bass_pattern`, `patte
 
 Run `sequence-gen --list` for all 8 families (`arrangement_sweep`, `order_stat`, `best_subset`, `gray_code`, `partition_dp`, `sliding_window`, `van_der_corput`, `euclidean`). Add `"follow_chord": true` on `lead` / `tracks[].notes` to snap generated pitches to active chord tones.
 
-## Audio-Visual Shader Loop (`av-timeline` + `shader-render`)
+## Audio-Visual Shader & Godot Loop (`av-timeline`, `--export-score`, `shader-render`)
 
 1. Extract 60-fps audio features (`rms`, `sub`, `low`, `mid`, `high`, `onset`, `beat_phase`, `bar_phase`):
    `av-timeline /tmp/out/<name>.wav --out /tmp/out/timeline.json --bpm 120`
+   Or export a combined sample-exact event + envelope score directly during composition:
+   `render-track <name>.track.json --out-dir /tmp/out --export-score` (consumable in Godot via `examples/godot/score.gd`)
 2. Smoke-check a GLSL `#version 330` fragment shader (`u_time`, `u_duration`, `u_resolution`, `u_rms`, `u_sub`, `u_low`, `u_mid`, `u_high`, `u_onset`, `u_beat_phase`, `u_bar_phase`):
    `shader-render scene.frag --duration 60 --timeline /tmp/out/timeline.json --smoke --out-dir /tmp/smoke`
 3. Export 1080p60 MP4 (requires `moderngl` + `ffmpeg`):
    `shader-render scene.frag --duration 60 --timeline /tmp/out/timeline.json --audio /tmp/out/<name>.wav --out output.mp4`
+4. Procedural point clouds & ODE data textures (for MultiMesh / shaders):
+   `pointcloud-text "MOTE" --out /tmp/out/text_points.json --count 8192`
+   `data-texture --generator lorenz --width 128 --height 128 --out-bin /tmp/out/lorenz.bin --preview-png /tmp/out/lorenz.png`
+5. Fast multi-timestamp Godot QA (for scenes supporting stateless `--shots` seeking):
+   `godot-shot-qa --project . --scene res://main.tscn --times 1,12.5,38 --fast-shots --out /tmp/shots`

@@ -721,6 +721,46 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                 side_c = 0.5 * (c_l - c_r) * spread
                 c_st = np.stack([(mid_c + side_c) * env, (mid_c - side_c) * env]) * norm
                 dsp.place_stereo(pad, c_st, c_start, sr, gain=pad_gain * sec_pad_g)
+            elif cur_pad_synth == "additive_saw":
+                norm = 1.0 / max(1.0, float(np.sqrt(len(chord_notes))))
+                c_l = np.zeros(max(2, int(c_dur * sr)), dtype=np.float64)
+                c_r = np.zeros_like(c_l)
+                cut0 = float(pad_cfg.get("cutoff_hz", 1100.0))
+                cut1 = pad_cfg.get("cutoff_end_hz")
+                for m in chord_notes:
+                    f = dsp.midi_hz(m)
+                    sig_l = dsp.synth_additive_saw(
+                        f,
+                        c_dur,
+                        sr,
+                        rng,
+                        cutoff_hz=cut0,
+                        cutoff_end_hz=float(cut1) if cut1 is not None else None,
+                        res=float(pad_cfg.get("res", 0.15)),
+                        cents=-8.0,
+                        amp_attack_s=float(pad_cfg.get("amp_attack_s", 0.5)),
+                        amp_decay_s=float(pad_cfg.get("amp_decay_s", 0.3)),
+                        amp_sustain=float(pad_cfg.get("amp_sustain", 0.9)),
+                        amp_release_s=float(pad_cfg.get("amp_release_s", 0.7)),
+                    )
+                    sig_r = dsp.synth_additive_saw(
+                        f,
+                        c_dur,
+                        sr,
+                        rng,
+                        cutoff_hz=cut0,
+                        cutoff_end_hz=float(cut1) if cut1 is not None else None,
+                        res=float(pad_cfg.get("res", 0.15)),
+                        cents=8.0,
+                        amp_attack_s=float(pad_cfg.get("amp_attack_s", 0.5)),
+                        amp_decay_s=float(pad_cfg.get("amp_decay_s", 0.3)),
+                        amp_sustain=float(pad_cfg.get("amp_sustain", 0.9)),
+                        amp_release_s=float(pad_cfg.get("amp_release_s", 0.7)),
+                    )
+                    c_l += sig_l[: len(c_l)]
+                    c_r += sig_r[: len(c_r)]
+                c_st = np.stack([c_l, c_r]) * norm
+                dsp.place_stereo(pad, c_st, c_start, sr, gain=pad_gain * sec_pad_g)
             elif cur_pad_synth == "sfz":
                 sfz_spec = pad_cfg.get("sfz") or pad_cfg.get("sfz_path")
                 if sfz_spec:
@@ -825,6 +865,20 @@ def _stage_harmony(ctx: SimpleNamespace) -> None:
                             sig = dsp.synth_karplus_strong(f, dur_s, sr, rng, damping=0.993, brightness=0.38)
                         elif cur_bass == "pluck":
                             sig = dsp.synth_pluck(f, dur_s, sr, duty=0.38, decay=8.5)
+                        elif cur_bass == "additive_saw":
+                            sig = dsp.synth_additive_saw(
+                                f,
+                                dur_s,
+                                sr,
+                                rng,
+                                cutoff_hz=float(bass_cfg.get("cutoff_hz", 900.0)),
+                                cutoff_end_hz=float(bass_cfg["cutoff_end_hz"]) if "cutoff_end_hz" in bass_cfg else None,
+                                res=float(bass_cfg.get("res", 0.25)),
+                                amp_attack_s=float(bass_cfg.get("amp_attack_s", 0.005)),
+                                amp_decay_s=float(bass_cfg.get("amp_decay_s", 0.12)),
+                                amp_sustain=float(bass_cfg.get("amp_sustain", 0.85)),
+                                amp_release_s=float(bass_cfg.get("amp_release_s", 0.04)),
+                            )
                         elif cur_bass == "analog_lead":
                             sig = dsp.synth_analog_lead(
                                 f,
@@ -1015,6 +1069,21 @@ def _stage_lead(ctx: SimpleNamespace) -> None:
                 )
             elif cur_lead_synth == "pluck":
                 sig = dsp.synth_pluck(f, dur_s * 0.9, sr, duty=0.35, decay=9.0)
+            elif cur_lead_synth == "additive_saw":
+                sig = dsp.synth_additive_saw(
+                    f,
+                    dur_s * 0.95,
+                    sr,
+                    rng,
+                    cutoff_hz=float(lead_cfg.get("cutoff_hz", 3200.0)),
+                    cutoff_end_hz=float(lead_cfg["cutoff_end_hz"]) if "cutoff_end_hz" in lead_cfg else None,
+                    res=float(lead_cfg.get("res", 0.2)),
+                    vib=float(lead_cfg.get("vib", 0.004)),
+                    amp_attack_s=float(lead_cfg.get("amp_attack_s", 0.008)),
+                    amp_decay_s=float(lead_cfg.get("amp_decay_s", 0.16)),
+                    amp_sustain=float(lead_cfg.get("amp_sustain", 0.72)),
+                    amp_release_s=float(lead_cfg.get("amp_release_s", 0.1)),
+                )
             elif cur_lead_synth == "polyblep_pulse":
                 raw = dsp.polyblep_pulse(f, dur_s * 0.9, sr, duty=float(lead_cfg.get("duty", 0.4)))
                 env = dsp.adsr_envelope(
@@ -1342,6 +1411,7 @@ def _stage_mixdown(ctx: SimpleNamespace) -> tuple[np.ndarray, dict[str, Any], di
                 rng,
                 length_s=float(dsp_cfg.get("reverb_length_s", 2.0)),
                 rt60=float(dsp_cfg.get("reverb_rt60", 1.8)),
+                hf_damp=float(dsp_cfg.get("reverb_hf_damp", 0.0)),
             )
         send = pad * 0.42 + lead * 0.36 + arp * 0.28 + drums * 0.08 + fx * 0.4
         for f_track in free_tracks:
@@ -1781,6 +1851,60 @@ def render_track_spec(
     return loop_stereo, timeline
 
 
+def build_av_score(
+    timeline: dict[str, Any],
+    wav_path: str | Path | None = None,
+    *,
+    env_fps: int = 60,
+) -> dict[str, Any]:
+    """Build a compact, engine-ready AV score JSON from a rendered timeline and optional WAV."""
+    bpm = float(timeline.get("bpm", 120.0))
+    bars = max(1, int(timeline.get("bars", 1)))
+    duration = float(timeline.get("loop_duration", 0.0))
+    bar_sec = round(duration / bars, 6) if duration > 0 else round(240.0 / max(1.0, bpm), 6)
+
+    events: dict[str, Any] = {
+        "kick": [[round(float(t), 4), 1.0] for t in timeline.get("kicks", [])],
+        "snare": [[round(float(t), 4), 1.0] for t in timeline.get("snares", [])],
+        "hat": [[round(float(t), 4), 1.0] for t in timeline.get("hats", [])],
+        "lead": [
+            [round(float(ev["t"]), 4), int(ev["note"]), round(float(ev["dur"]), 4)]
+            for ev in timeline.get("lead", [])
+        ],
+        "fx": timeline.get("events", []),
+    }
+    if timeline.get("tracks"):
+        events["tracks"] = {
+            str(name): [
+                [round(float(ev["t"]), 4), int(ev["note"]), round(float(ev["dur"]), 4)]
+                for ev in rows
+            ]
+            for name, rows in timeline["tracks"].items()
+        }
+
+    score: dict[str, Any] = {
+        "title": timeline.get("title", "untitled"),
+        "bpm": bpm,
+        "bar_sec": bar_sec,
+        "bars": bars,
+        "duration": duration,
+        "sections": timeline.get("sections", []),
+        "chords": timeline.get("chords", []),
+        "events": events,
+    }
+    if wav_path is not None:
+        from .av_timeline import extract_av_timeline
+
+        av = extract_av_timeline(wav_path, fps=env_fps, bpm=bpm)
+        score["env_fps"] = av["fps"]
+        score["env"] = {
+            k: [round(float(v), 3) for v in av[k]]
+            for k in ("sub", "low", "mid", "high", "rms", "onset")
+            if k in av
+        }
+    return score
+
+
 def render_track_file(
     track_json: str | Path,
     out_dir: str | Path,
@@ -1790,6 +1914,7 @@ def render_track_file(
     dry_preview: bool = False,
     bars_range: tuple[int, int] | None = None,
     export_stems: bool = False,
+    export_score: bool = False,
 ) -> dict[str, Any]:
     """Load `track_json`, render audio + timeline to `out_dir`, and return output paths."""
     src = Path(track_json)
@@ -1839,6 +1964,11 @@ def render_track_file(
             dsp.export_audio(stem_audio, dsp.SR_DEFAULT, str(stem_wav))
             stem_paths[stem_name] = str(stem_wav)
         result["stems"] = stem_paths
+    if export_score:
+        score_path = out / f"{stem}{suffix}_score.json"
+        score_data = build_av_score(timeline, wav_path=wav_path)
+        score_path.write_text(json.dumps(score_data, separators=(",", ":")), encoding="utf-8")
+        result["score"] = str(score_path)
     if make_ogg:
         ogg_path = out / f"{stem}{suffix}.ogg"
         sox_bin = find_executable("sox")

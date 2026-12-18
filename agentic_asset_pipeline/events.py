@@ -31,7 +31,7 @@ import numpy as np
 from . import dsp_mastering as dsp
 
 TONAL_VOICES = {"bell", "tone_rise"}
-EVENT_VOICES = {"bell", "impact", "riser", "crash", "sub_drop", "tone_rise", "swell", "marker"}
+EVENT_VOICES = {"bell", "impact", "riser", "crash", "sub_drop", "tone_rise", "swell", "reverse_swell", "wind", "marker"}
 DEFAULT_DUR_BEATS = {
     "bell": 7.0,
     "impact": 5.0,
@@ -40,6 +40,8 @@ DEFAULT_DUR_BEATS = {
     "sub_drop": 3.0,
     "tone_rise": 4.0,
     "swell": 2.0,
+    "reverse_swell": 4.0,
+    "wind": 8.0,
     "marker": 0.0,
 }
 DEFAULT_GAIN = {
@@ -50,6 +52,8 @@ DEFAULT_GAIN = {
     "sub_drop": 0.6,
     "tone_rise": 0.18,
     "swell": 0.35,
+    "reverse_swell": 0.28,
+    "wind": 0.22,
     "marker": 0.0,
 }
 
@@ -95,6 +99,42 @@ def synth_swell(dur: float, sr: int, rng: np.random.Generator) -> np.ndarray:
     smooth = np.stack([np.convolve(ch, np.ones(24) / 24.0, mode="same") for ch in noise])
     sig = smooth * (1.0 - k) + noise * k
     return sig * (k ** 2.6) * 0.6
+
+
+def synth_reverse_swell(dur: float, sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Reversed metallic crash cymbal swell (mono) that peaks at its end."""
+    c = dsp.synth_crash(sr, rng, dur=max(0.2, dur), decay=max(0.5, 2.2 / max(0.2, dur)))
+    n = len(c)
+    rev = c[::-1].copy() * (np.linspace(0.0, 1.0, n) ** 0.5)
+    fade_out = min(n // 4, max(1, int(0.015 * sr)))
+    rev[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)
+    return rev
+
+
+def synth_wind(dur: float, sr: int, rng: np.random.Generator) -> np.ndarray:
+    """Stereo atmospheric wind texture using a time-varying STFT bandpass sweep."""
+    n = max(16, int(dur * sr))
+    t = np.arange(n) / sr
+    pi2 = 2.0 * np.pi
+    chans: list[np.ndarray] = []
+    for seed_off in (0.0, 2.1):
+        x = rng.standard_normal(n)
+
+        def _wind_gain(ft: float, freqs: np.ndarray, off: float = seed_off) -> np.ndarray:
+            fc = 520.0 * (2.0 ** (1.3 * np.sin(pi2 * 0.31 * ft + off) + 0.7 * np.sin(pi2 * 0.83 * ft + off * 2.0)))
+            return np.exp(-((np.log2(np.maximum(freqs, 20.0) / fc) / 0.5) ** 2))
+
+        y = dsp.stft_filter(x, sr, _wind_gain)
+        peak = float(np.max(np.abs(y)))
+        if peak > 1e-9:
+            y = y / peak
+        env = (
+            np.clip(t / max(0.05, min(1.5, dur * 0.25)), 0.0, 1.0)
+            * np.clip((dur - t) / max(0.05, min(0.6, dur * 0.2)), 0.0, 1.0)
+            * (0.6 + 0.4 * np.sin(pi2 * 0.4 * t + seed_off))
+        )
+        chans.append(y * env)
+    return np.stack(chans)
 
 
 def validate_events(events: Any, bars: int, beats_per_bar: float) -> list[str]:
@@ -163,6 +203,10 @@ def _voice_signal(ev: dict[str, Any], voice: str, dur: float, sr: int, rng: np.r
         return synth_sub_drop(max(0.1, dur), sr)
     if voice == "swell":
         return synth_swell(max(0.1, dur), sr, rng)
+    if voice == "reverse_swell":
+        return synth_reverse_swell(max(0.2, dur), sr, rng)
+    if voice == "wind":
+        return synth_wind(max(0.2, dur), sr, rng)
     return np.zeros(1)
 
 
@@ -199,7 +243,7 @@ def render_events(
         rng = np.random.default_rng(int(seed) * 7919 + 104729 * (i + 1))
         sig = _voice_signal(ev, voice, dur, sr, rng)
         t = _event_time(ev, bar_dur, beat_sec, timebase) + time_offset
-        if voice == "swell":
+        if voice in ("swell", "reverse_swell"):
             t -= sig.shape[-1] / sr
         gain = float(ev.get("gain", DEFAULT_GAIN.get(voice, 0.4)))
         target = post_buf if (post_buf is not None and ev.get("post_fade")) else buf

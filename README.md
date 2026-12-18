@@ -55,12 +55,13 @@ audio-qa check /tmp/out/quickstart.wav --strict
 
 | Goal | CLI | Notes |
 | :--- | :--- | :--- |
-| Compose & master a track from JSON | `render-track` | Pure NumPy DSP; optional `--midi --logic-midi`, `--ogg`, `--viz` |
+| Compose & master a track from JSON | `render-track` | Pure NumPy DSP; optional `--midi --logic-midi`, `--ogg`, `--viz`, `--export-score` |
 | Quick genre preset loop | `arcade-loop` | Ready-made game/arcade loops with 2× seamless wrap |
 | Hum / beatbox into `.track.json` | `voice-import` | Pitch-tracking (`melody`/`bass`) & drum extraction (`beatbox`) |
 | Check music theory & voice leading | `harmony-check` | Scale/chord/leap guardrails (`--strict --json`) |
-| Check loudness, True Peak, mono, glitches | `audio-qa` | `check`, `masking`, `arrangement`, `reference` |
+| Check loudness, True Peak, mono, stems | `audio-qa` | `check`, `masking`, `arrangement`, `stem-matrix`, `reference` |
 | Visual spectrogram for non-listening agents | `audio-viz` | Annotated PNG spectrograms & reference comparisons |
+| Procedural shader point clouds & textures | `pointcloud-text` / `data-texture` | Blue-noise text point clouds & `RGBA32F` ODE attractor textures |
 | Master existing `.mid` or DAW stems | `midi-master` / `stem-master` | Hybrid FluidSynth/SoundFont or bounced Logic Pro stems |
 | Check optional external binaries | `asset-doctor` | Verifies `ffmpeg`, `fluidsynth`, `sox`, `blender`, `godot` |
 
@@ -215,8 +216,12 @@ Key environment variables:
     ```
 - **`blender.py`** (Shared Headless Blender `bpy` Helpers):
   - Shared building blocks for procedural 3D assets (`clear_scene`, `smart_uv`, `add_bevel`, `create_material` compatible with Blender 3.x/4.x, `export_glb`).
+- **`procedural_gfx.py`** (CLIs: `pointcloud-text`, `data-texture` – Procedural Point Clouds & `RGBA32F` Data Textures):
+  - `pointcloud-text`: Samples blue-noise 2D point clouds from text (Pillow `.ttf` or built-in pure-NumPy 5×7 bitmap fallback) for MultiMesh/particle typography (`points.json` + optional raw `RGBA32F` `.bin`).
+  - `data-texture`: Precomputes `RGBA32F` data textures (`.bin`, `.json`, `.png` preview) for RK4 ODE attractors (`lorenz`, `rossler`, `aizawa`) and `lissajous` curves.
 - **`qa.py`** (CLI: `godot-shot-qa` – Shared `--shot` Screenshot & Video QA):
   - Captures GPU screenshots (`.png`) or deterministic Movie-Maker videos with audio (`.mp4`, `.webm`, `.gif`, `.avi`) of individual Godot scenes (`--scene res://main.tscn`) or entire demo galleries (`--gallery` for `entries/*/main.tscn`) without modifying the target project.
+  - Supports `--fast-shots` (`--times 1,12.5,38 --fast-shots`) for single-launch stateless seeking scenes.
   - Examples:
     ```bash
     godot-shot-qa --project path/to/project --gallery --out /tmp/shots
@@ -230,6 +235,7 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 
 ## Examples (`examples/`)
 
-`examples/` is organized into two directories:
+`examples/` is organized into three directories:
 - [`examples/instruments/`](examples/instruments/) — audio previews of the calibrated synth presets and drum kits.
 - [`examples/tracks/`](examples/tracks/README.md) — one DAW-free reference `.ogg` render per specification in [`tracks/`](tracks/), documenting the workflow used (`render-track` in Pure Python DSP or `midi-master` with `GeneralUser-GS.sf2`) and how to go even further with a pro DAW + `stem-master`.
+- [`examples/godot/score.gd`](examples/godot/score.gd) — Godot `RefCounted` helper for consuming `<name>_score.json` exported via `render-track --export-score`.

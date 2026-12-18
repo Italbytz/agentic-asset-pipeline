@@ -212,6 +212,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Export individual stems (drums, bass, pad, arp, lead, fx, reverb) into <out-dir>/stems/",
     )
     parser.add_argument(
+        "--export-score",
+        action="store_true",
+        help="Export compact engine-ready AV score JSON (<name>_score.json) with sample-exact events and 60-fps envelopes",
+    )
+    parser.add_argument(
         "--viz",
         action="store_true",
         help="Also write a labelled spectrogram/section PNG (<name>_spectrogram.png) for visual QA",
@@ -264,10 +269,13 @@ def main(argv: list[str] | None = None) -> int:
         dry_preview=args.dry_preview,
         bars_range=bars_range,
         export_stems=args.stems,
+        export_score=args.export_score,
     )
     print(f"Rendered {os.path.basename(args.track)} ({res['duration']}s) -> {res['wav']}")
     if res.get("stems"):
         print(f"Exported {len(res['stems'])} stems -> {Path(args.out_dir) / 'stems'}")
+    if res.get("score"):
+        print(f"Exported AV score -> {res['score']}")
     stem = Path(args.track).name.replace(".track.json", "").replace(".json", "")
     if args.viz:
         from .visual_qa import render_spectrogram_png

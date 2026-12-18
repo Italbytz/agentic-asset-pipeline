@@ -301,6 +301,71 @@ def _estimate_bpm(stereo: np.ndarray, sr: int) -> float:
     return round(60.0 * ctrl_sr / best_lag, 1)
 
 
+def _rms_dbfs(arr: np.ndarray) -> float:
+    if arr.size == 0:
+        return -120.0
+    r = float(np.sqrt(np.mean(arr * arr)))
+    return round(20.0 * math.log10(max(r, 1e-6)), 2)
+
+
+def compute_section_stem_rms(
+    stems: dict[str, np.ndarray],
+    sections: list[dict[str, Any]],
+    sr: int,
+    mix: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Compute a Section-x-Stem RMS matrix (dBFS) from rendered stems and section timings."""
+    if sr <= 0:
+        raise ValueError("sr must be positive")
+    n_samples = mix.shape[1] if mix is not None else max((s.shape[1] for s in stems.values()), default=0)
+    sec_list = sections or [{"name": "full", "start": 0.0, "end": n_samples / float(sr)}]
+    stem_names = [k for k, v in stems.items() if v.size > 0 and np.any(v)]
+
+    matrix: dict[str, dict[str, float]] = {name: {} for name in stem_names}
+    master_rms: dict[str, float] = {}
+    for sec in sec_list:
+        sec_name = str(sec.get("name", "section"))
+        s0 = max(0, int(round(float(sec.get("start", 0.0)) * sr)))
+        s1 = min(n_samples, int(round(float(sec.get("end", n_samples / float(sr))) * sr)))
+        for stem_name in stem_names:
+            seg = stems[stem_name][:, s0:s1]
+            matrix[stem_name][sec_name] = _rms_dbfs(seg)
+        if mix is not None:
+            master_rms[sec_name] = _rms_dbfs(mix[:, s0:s1])
+
+    contrast_db = (
+        round(max(master_rms.values()) - min(master_rms.values()), 2)
+        if len(master_rms) >= 2
+        else 0.0
+    )
+    return {
+        "sections": [str(s.get("name", "section")) for s in sec_list],
+        "stems": stem_names,
+        "stem_rms_dbfs": matrix,
+        "master_rms_dbfs": master_rms,
+        "section_contrast_db": contrast_db,
+        "flatline_warning": len(master_rms) >= 2 and contrast_db < 1.5,
+    }
+
+
+def analyze_section_stem_rms(
+    track_json: str | Path,
+    *,
+    sr: int = 22050,
+    dry_preview: bool = False,
+) -> dict[str, Any]:
+    """Render a ``*.track.json`` and compute its Section-x-Stem RMS matrix in dBFS."""
+    from .track_render import render_track_with_stems
+
+    p = Path(track_json)
+    spec = json.loads(p.read_text(encoding="utf-8"))
+    mix, timeline, stems = render_track_with_stems(spec, sr=sr, dry_preview=dry_preview)
+    res = compute_section_stem_rms(stems, timeline.get("sections", []), sr, mix=mix)
+    res["source"] = str(p)
+    res["sample_rate"] = sr
+    return res
+
+
 def analyze_reference(wav_path: str | Path) -> dict[str, Any]:
     """Extract target loudness, spectral balance, BPM, and energy segmentation from a reference WAV."""
     qa = check_wav(wav_path)
@@ -375,6 +440,12 @@ def main(argv: list[str] | None = None) -> int:
     p_cri.add_argument("--command", default=None, help="Shell command template using {wav}")
     p_cri.add_argument("--json", action="store_true")
 
+    p_mat = sub.add_parser("stem-matrix", help="Compute Section-x-Stem RMS matrix (dBFS) for a *.track.json")
+    p_mat.add_argument("track")
+    p_mat.add_argument("--sr", type=int, default=22050, help="Render sample rate (default: 22050)")
+    p_mat.add_argument("--dry-preview", action="store_true", help="Use fast dry preview rendering")
+    p_mat.add_argument("--json", action="store_true")
+
     args = parser.parse_args(argv)
     if args.cmd == "check":
         res = check_wav(
@@ -397,6 +468,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "reference":
         res = analyze_reference(args.wav)
         print(json.dumps(res, indent=2) if args.json else f"{res['file']}: ~{res['estimated_bpm']} BPM, {res['integrated_lufs']} LUFS")
+        return 0
+    if args.cmd == "stem-matrix":
+        res = analyze_section_stem_rms(args.track, sr=args.sr, dry_preview=args.dry_preview)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            secs = res["sections"]
+            print(f"Section-x-Stem RMS (dBFS) for {res['source']} (contrast={res['section_contrast_db']} dB):")
+            for stem_name in res["stems"]:
+                row = "  ".join(f"{s}:{res['stem_rms_dbfs'][stem_name][s]:6.1f}" for s in secs)
+                print(f"  {stem_name:10s} {row}")
+            if res["master_rms_dbfs"]:
+                mrow = "  ".join(f"{s}:{res['master_rms_dbfs'][s]:6.1f}" for s in secs)
+                print(f"  {'MASTER':10s} {mrow}")
         return 0
     res = critique_wav(args.wav, command=args.command)
     print(json.dumps(res, indent=2) if args.json else f"{res['file']}: {len(res['qa_summary']['findings'])} finding(s)")

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+- **Audio-Visual Score Export & Godot Helper (`render-track --export-score`, `examples/godot/score.gd`)**:
+  - `build_av_score()` in `track_render.py` exports `<name>_score.json` with `sections`, `chords`, sample-exact `events` (`kick`, `snare`, `hat`, `lead`, `fx`, `tracks`), and 60-fps audio-envelope curves (`sub`, `low`, `mid`, `high`, `rms`, `onset`).
+  - Added `examples/godot/score.gd` (`RefCounted` helper with `bsearch`-based `last_index()`, 2-event-deep `pulse()`, `envelope()`, `section_at()`, and `recent_notes()`).
+- **Section-×-Stem RMS Matrix (`audio-qa stem-matrix`)**:
+  - `compute_section_stem_rms()` and `analyze_section_stem_rms()` in `audio_qa.py` compute per-section RMS levels (dBFS) across all active stems and the master mix, plus `section_contrast_db` and `flatline_warning`.
+- **DSP & Event Upgrades**:
+  - **`additive_saw` synth** (`dsp_mastering.synth_additive_saw`): Band-limited additive sawtooth with aliasing-free 24 dB/oct per-harmonic filter sweeps (`cutoff_hz` → `cutoff_end_hz`, `res`), integrated across `bass`, `pad`, `lead`, and `tracks[]`.
+  - **Dual-band stereo reverb** (`dsp_mastering.make_stereo_reverb_ir(..., hf_damp=...)` & `dsp.reverb_hf_damp`): Frequency-dependent decay where `1.8–9 kHz` decays faster than `120–1.8 kHz`.
+  - **New `fx.events` voices (`events.py`)**: `reverse_swell` (reversed crash cymbal anchored at its end) and `wind` (stereo noise shaped by a time-varying STFT bandpass sweep).
+- **Procedural Graphics & Fast Godot QA (`procedural_gfx.py`, `qa.py`)**:
+  - **`pointcloud-text` CLI**: Blue-noise / dart-throwing 2D point cloud generator from text (Pillow `.ttf` or pure-NumPy 5×7 bitmap fallback), exporting normalized JSON and optional `RGBA32F` binary buffers.
+  - **`data-texture` CLI**: Precomputed `RGBA32F` data textures (`.bin`, `.json`, `.png` preview) for RK4 ODE attractors (`lorenz`, `rossler`, `aizawa`) and `lissajous` curves.
+  - **`godot-shot-qa --fast-shots`**: Single-launch stateless seeking (`-- --shots=<dir> --shot-times=<t1,t2,...>` or `--shot-protocol times_and_out`) piped directly into `compare_shots()`.
+
 ## 0.3.0
 
 ### Added

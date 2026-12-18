@@ -750,6 +750,68 @@ def synth_sub_bass(
     return sig * env
 
 
+def synth_additive_saw(
+    freq: float,
+    dur: float,
+    sr: int,
+    rng: np.random.Generator | None = None,
+    cutoff_hz: float = 2200.0,
+    cutoff_end_hz: float | None = None,
+    res: float = 0.15,
+    cents: float = 0.0,
+    odd: bool = False,
+    vib: float = 0.0,
+    kmax: int = 64,
+    amp_attack_s: float = 0.015,
+    amp_decay_s: float = 0.2,
+    amp_sustain: float = 0.8,
+    amp_release_s: float = 0.12,
+) -> np.ndarray:
+    """Band-limited additive sawtooth with aliasing-free 24 dB/oct per-harmonic filter sweep."""
+    n = max(2, int(dur * sr))
+    t = np.arange(n) / sr
+    f = max(10.0, float(freq)) * (2.0 ** (float(cents) / 1200.0))
+    pi2 = 2.0 * np.pi
+    ph = pi2 * f * t
+    if vib > 0.0:
+        ph = ph - (f * vib / 5.3) * np.cos(pi2 * 5.3 * t) * np.clip(t / 0.25, 0.0, 1.0)
+
+    fc0 = max(40.0, float(cutoff_hz))
+    if cutoff_end_hz is not None:
+        fc = np.geomspace(fc0, max(40.0, float(cutoff_end_hz)), n)
+        fc_top = float(max(fc0, float(cutoff_end_hz)))
+    else:
+        fc = fc0
+        fc_top = fc0
+
+    out = np.zeros(n, dtype=np.float64)
+    max_harm = min(int(kmax), int((sr * 0.45) / f))
+    for k in range(1, max_harm + 1):
+        if odd and k % 2 == 0:
+            continue
+        fk = k * f
+        if fk > 3.4 * fc_top and k > 1:
+            break
+        g = 1.0 / (1.0 + (fk / fc) ** 4)
+        if res > 0.0:
+            g = g + float(res) * np.exp(-(((fk - fc) / (0.22 * fc)) ** 2))
+        p0 = float(rng.uniform(0.0, pi2)) if rng is not None else 0.0
+        out += np.sin(k * ph + p0) * (g / k)
+
+    env = adsr_envelope(
+        n,
+        sr,
+        attack_s=float(amp_attack_s),
+        decay_s=float(amp_decay_s),
+        sustain=float(amp_sustain),
+        release_s=float(amp_release_s),
+    )
+    peak = float(np.max(np.abs(out)))
+    if peak > 1e-9:
+        out = out / peak * 0.75
+    return out * env
+
+
 def stft_filter(
     x: np.ndarray,
     sr: int,
@@ -1372,11 +1434,30 @@ def make_stereo_reverb_ir(
     length_s: float = 2.4,
     rt60: float = 2.2,
     predelay_s: float = 0.018,
+    hf_damp: float = 0.0,
 ) -> list[np.ndarray]:
-    """Generate a smooth synthetic stereo reverb impulse response."""
-    ir_len = int(length_s * sr)
+    """Generate a smooth synthetic stereo reverb impulse response.
+
+    When ``hf_damp > 0`` (0..1), high frequencies (1.8-9 kHz) decay faster than
+    low-mid frequencies (120-1.8 kHz) for a natural, non-muddy stereo tail.
+    """
+    ir_len = max(16, int(length_s * sr))
     ti = np.arange(ir_len) / sr
     ir = []
+    damp = float(np.clip(hf_damp, 0.0, 1.0))
+    if damp > 0.0:
+        fr = np.fft.rfftfreq(ir_len, 1.0 / sr)
+        lo_mask = (1.0 / (1.0 + (120.0 / np.maximum(fr, 1.0)) ** 4)) / (1.0 + (fr / 1800.0) ** 4)
+        hi_mask = (1.0 / (1.0 + (1800.0 / np.maximum(fr, 1.0)) ** 4)) / (1.0 + (fr / 9000.0) ** 4)
+        rt_hi = max(0.12, rt60 * (1.0 - 0.65 * damp))
+        for _ in range(2):
+            lo_nz = np.fft.irfft(np.fft.rfft(rng.standard_normal(ir_len)) * lo_mask, ir_len)
+            hi_nz = np.fft.irfft(np.fft.rfft(rng.standard_normal(ir_len)) * hi_mask, ir_len)
+            nz = lo_nz * np.exp(-ti * 6.9 / rt60) + 0.8 * hi_nz * np.exp(-ti * 6.9 / rt_hi)
+            nz[: int(predelay_s * sr)] = 0.0
+            ir.append(nz / (np.sqrt(np.sum(nz**2)) + 1e-12))
+        return ir
+
     for _ in range(2):
         nz = rng.standard_normal(ir_len) * np.exp(-ti * 6.9 / rt60)
         nz = np.convolve(nz, np.ones(6) / 6.0, mode="same")

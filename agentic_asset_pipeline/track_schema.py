@@ -22,10 +22,10 @@ DRUM_STYLES = {
     "breakbeat",
     "one_drop",
 }
-BASS_SYNTHS = {"none", "sub_pad", "sub_bass", "karplus_strong", "pluck", "polyblep_pulse", "analog_lead", "sfz"}
-PAD_SYNTHS = {"none", "supersaw", "drawbar_organ", "polyblep_pulse", "sfz"}
+BASS_SYNTHS = {"none", "sub_pad", "sub_bass", "karplus_strong", "pluck", "polyblep_pulse", "analog_lead", "additive_saw", "sfz"}
+PAD_SYNTHS = {"none", "supersaw", "drawbar_organ", "polyblep_pulse", "additive_saw", "sfz"}
 ARP_SYNTHS = {"pluck", "karplus_strong", "mallet", "sfz"}
-LEAD_SYNTHS = {"none", "analog_lead", "fm_lead", "fm_voice", "karplus_strong", "pluck", "polyblep_pulse", "mallet", "sfz"}
+LEAD_SYNTHS = {"none", "analog_lead", "additive_saw", "fm_lead", "fm_voice", "karplus_strong", "pluck", "polyblep_pulse", "mallet", "sfz"}
 RHYTHM_VOICES = {
     "kick", "snare", "rim", "hat_closed", "hat_open",
     "clap", "tom_high", "tom_low", "cowbell", "shaker",
