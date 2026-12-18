@@ -58,6 +58,7 @@ audio-qa check /tmp/out/quickstart.wav --strict
 | Compose & master a track from JSON | `render-track` | Pure NumPy DSP; optional `--midi --logic-midi`, `--ogg`, `--viz`, `--export-score` |
 | Quick genre preset loop | `arcade-loop` | Ready-made game/arcade loops with 2× seamless wrap |
 | Hum / beatbox into `.track.json` | `voice-import` | Pitch-tracking (`melody`/`bass`) & drum extraction (`beatbox`) |
+| Rule-based ABC folk/classical arranger | `abc-arrange` | Parses `.abc` tunes into 4-track `.track.json` (melody, harp, bass, voice-led strings) |
 | Check music theory & voice leading | `harmony-check` | Scale/chord/leap guardrails (`--strict --json`) |
 | Check loudness, True Peak, mono, stems | `audio-qa` | `check`, `masking`, `arrangement`, `stem-matrix`, `reference` |
 | Visual spectrogram for non-listening agents | `audio-viz` | Annotated PNG spectrograms & reference comparisons |

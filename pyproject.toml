@@ -60,6 +60,7 @@ Source = "https://github.com/Italbytz/agentic-asset-pipeline"
 "Bug Tracker" = "https://github.com/Italbytz/agentic-asset-pipeline/issues"
 
 [project.scripts]
+abc-arrange = "agentic_asset_pipeline.abc_arrange:main"
 arcade-loop = "agentic_asset_pipeline.generate_arcade_loop:main"
 asset-doctor = "agentic_asset_pipeline.dependencies:main"
 audio-qa = "agentic_asset_pipeline.audio_qa:main"

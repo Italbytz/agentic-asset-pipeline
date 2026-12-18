@@ -5,7 +5,7 @@ No external DAW, SoundFont, or audio hardware is required for `render-track`, `h
 
 ## Core Closed Loop
 
-1. Inspect capabilities or bootstrap a template: `render-track --schema` / `render-track --init <name>.track.json`
+1. Inspect capabilities or bootstrap a template: `render-track --schema` / `render-track --init <name>.track.json` (or arrange a public-domain ABC melody: `abc-arrange <tune>.abc -o <name>.track.json`)
 2. Write or edit `<name>.track.json`
 3. Render: `render-track <name>.track.json --out-dir /tmp/out --ogg --viz` (add `--export-score` for Godot/shader AV score JSON)
 4. Check harmony: `harmony-check <name>.track.json --strict --json`
