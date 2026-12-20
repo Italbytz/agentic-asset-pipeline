@@ -60,7 +60,7 @@ audio-qa check /tmp/out/quickstart.wav --strict
 | Hum / beatbox into `.track.json` | `voice-import` | Pitch-tracking (`melody`/`bass`) & drum extraction (`beatbox`) |
 | Rule-based ABC folk/classical arranger | `abc-arrange` | Parses `.abc` tunes into 4-track `.track.json` (melody, harp, bass, voice-led strings) |
 | Check music theory & voice leading | `harmony-check` | Scale/chord/leap guardrails (`--strict --json`) |
-| Check loudness, True Peak, mono, stems | `audio-qa` | `check`, `masking`, `arrangement`, `stem-matrix`, `reference` |
+| Check loudness, True Peak, mono, stems | `audio-qa` | `check`, `masking`, `arrangement`, `stem-matrix`, `reference`, `chroma`, `av-smoke` |
 | Visual spectrogram for non-listening agents | `audio-viz` | Annotated PNG spectrograms & reference comparisons |
 | Procedural shader point clouds & textures | `pointcloud-text` / `data-texture` | Blue-noise text point clouds & `RGBA32F` ODE attractor textures |
 | Master existing `.mid` or DAW stems | `midi-master` / `stem-master` | Hybrid FluidSynth/SoundFont or bounced Logic Pro stems |
@@ -143,6 +143,14 @@ Key environment variables:
     render-track tracks/games/arcade/outrun_horizon.track.json --out-dir /tmp/out --ogg
     render-track tracks/originals/chronolattice.track.json --out-dir /tmp/out --ogg --midi --logic-midi
     render-track tracks/originals/orbital_canticle.track.json --out-dir /tmp/out --viz
+    ```
+- **`audio_qa.py`** (CLI: `audio-qa` – audio and audiovisual checks):
+  - `chroma` reports the spectral energy share for each pitch class in each bar of a PCM WAV. It assumes constant BPM and bar 0 at time zero. Quiet or too-short bars are unresolved; harmonics and percussion can dominate. A dominant energy share is **not** a probability or a harmonic correctness verdict.
+  - `av-smoke` renders a track with its timeline and AV score, runs audio QA, then captures and compares a Godot scene at the requested times. The output directory must be new. It writes `report.json`, audio artifacts and PNGs; the exit code is nonzero if audio or visual checks fail. It also reports half-second audio RMS windows around the capture times; these windows are diagnostic, since intentional silence is valid.
+  - The Godot scene is launched separately: **the command does not inject the rendered track or verify playback or AV synchronization**. Wire those up and validate them separately in the consuming project. Each capture is a fresh scene launch; use increasing times of at least 0.2 seconds and less than the track duration.
+    ```bash
+    audio-qa chroma /tmp/out/song.wav --bpm 120 --beats-per-bar 4 --json
+    audio-qa av-smoke song.track.json --project /path/to/godot-project --scene res://main.tscn --times 1,3,5 --out-dir /tmp/new-av-smoke
     ```
 - **`visual_qa.py`** (CLI: `audio-viz` – Visual Audio QA for agents that cannot listen):
   - Renders a labelled PNG per WAV: log-frequency spectrogram, section boundaries and named sync events from the timeline, short-term loudness, and a per-section table (level, crest, stereo width, band shares sub/low/mid/presence/air). Pure NumPy + zlib, no plotting dependency.

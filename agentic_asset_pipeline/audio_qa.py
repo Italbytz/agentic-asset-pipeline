@@ -6,6 +6,8 @@ CLI:
   audio-qa arrangement path/to/track_or_wav [--json]
   audio-qa reference path/to/ref.wav [--json]
   audio-qa critique path/to/track.wav [--command "..."] [--json]
+  audio-qa chroma path/to/track.wav --bpm 120 [--beats-per-bar 4]
+  audio-qa av-smoke path/to/track.json --project DIR --scene res://main.tscn --times 1,3 --out-dir DIR
 """
 
 from __future__ import annotations
@@ -383,6 +385,132 @@ def analyze_reference(wav_path: str | Path) -> dict[str, Any]:
     }
 
 
+def analyze_chroma(wav_path: str | Path, *, bpm: float, beats_per_bar: float = 4.0) -> dict[str, Any]:
+    """Estimate per-bar pitch-class energy; shares are descriptive, not probabilities."""
+    if not math.isfinite(bpm) or bpm <= 0 or not math.isfinite(beats_per_bar) or beats_per_bar <= 0:
+        raise ValueError("bpm and beats_per_bar must be finite and positive")
+    sr, stereo = read_wav_stereo(wav_path)
+    if stereo.shape[1] == 0:
+        raise ValueError("Cannot analyze an empty WAV")
+    bar_samples = sr * 60.0 * beats_per_bar / bpm
+    if bar_samples < 2048:
+        raise ValueError("Bar is too short for chroma analysis")
+    names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    fft_size = 4096
+    hop = fft_size // 2
+    freq = np.fft.rfftfreq(fft_size, 1.0 / sr)
+    mask = (freq >= 65.0) & (freq <= min(2000.0, sr / 2.0))
+    pitches = np.rint(69.0 + 12.0 * np.log2(freq[mask] / 440.0)).astype(int) % 12
+    window = np.hanning(fft_size)
+    rows = []
+    bar = 0
+    while True:
+        start = int(round(bar * bar_samples))
+        if start >= stereo.shape[1]:
+            break
+        end = min(int(round((bar + 1) * bar_samples)), stereo.shape[1])
+        segment = stereo[:, start:end]
+        rms_dbfs = _rms_dbfs(segment)
+        energy = np.zeros(12)
+        if rms_dbfs >= -60.0 and segment.shape[1] >= 2048:
+            if segment.shape[1] < fft_size:
+                segment = np.pad(segment, ((0, 0), (0, fft_size - segment.shape[1])))
+            for offset in range(0, segment.shape[1] - fft_size + 1, hop):
+                spectrum = np.fft.rfft(segment[:, offset:offset + fft_size] * window, axis=1)
+                power = np.mean(np.abs(spectrum[:, mask]) ** 2, axis=0)
+                energy += np.bincount(pitches, weights=power, minlength=12)
+        total = float(np.sum(energy))
+        shares = energy / total if total > 1e-12 else energy
+        strongest = int(np.argmax(shares))
+        rows.append({
+            "bar": bar,
+            "start_s": round(start / sr, 4),
+            "end_s": round(end / sr, 4),
+            "partial": end - start < round(bar_samples),
+            "rms_dbfs": rms_dbfs,
+            "pitch_class_energy": {name: round(float(shares[i]), 4) for i, name in enumerate(names)},
+            "dominant_pitch_class": names[strongest] if total > 1e-12 else None,
+            "dominant_energy_share": round(float(shares[strongest]), 4) if total > 1e-12 else None,
+        })
+        bar += 1
+    return {
+        "file": str(wav_path),
+        "bpm": bpm,
+        "beats_per_bar": beats_per_bar,
+        "analysis": "spectral pitch-class energy; harmonics and percussion can dominate",
+        "bars": rows,
+    }
+
+
+def run_av_smoke(
+    track: str | Path,
+    project: str | Path,
+    scene: str,
+    times: list[float],
+    out_dir: str | Path,
+    *,
+    godot_bin: str = "godot",
+    target_lufs: float = -14.0,
+) -> dict[str, Any]:
+    """Render a track and independently inspect a Godot scene at the requested times."""
+    from . import qa
+    from .track_render import render_track_file
+
+    if len(times) < 2 or any(not math.isfinite(t) or t < 0.2 for t in times):
+        raise ValueError("At least two finite capture times of 0.2 seconds or more are required")
+    if any(a >= b for a, b in zip(times, times[1:])):
+        raise ValueError("Capture times must be strictly increasing")
+    project_dir = Path(project).resolve()
+    if not project_dir.is_dir():
+        raise ValueError(f"Godot project directory does not exist: {project_dir}")
+    if not (project_dir / "tools" / "capture_host.tscn").is_file() and (project_dir / ".godot_qa_tmp").exists():
+        raise FileExistsError(f"Refusing to overwrite existing Godot capture directory: {project_dir / '.godot_qa_tmp'}")
+    out = Path(out_dir).resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    rendered = render_track_file(track, out / "audio", export_score=True)
+    timeline = json.loads(Path(rendered["timeline"]).read_text(encoding="utf-8"))
+    audio = check_wav(rendered["wav"], target_lufs=target_lufs, is_loop=bool(timeline["loop"]))
+    if times[-1] >= audio["duration_s"]:
+        raise ValueError("Capture times must be shorter than the rendered audio duration")
+    sr, samples = read_wav_stereo(rendered["wav"])
+    audio_windows = []
+    for seconds in times:
+        start = max(0, int(round((seconds - 0.25) * sr)))
+        end = min(samples.shape[1], int(round((seconds + 0.25) * sr)))
+        audio_windows.append({
+            "time_s": seconds,
+            "start_s": round(start / sr, 4),
+            "end_s": round(end / sr, 4),
+            "rms_dbfs": _rms_dbfs(samples[:, start:end]),
+        })
+    shots_dir = out / "shots"
+    shots_dir.mkdir()
+    shots = []
+    for i, seconds in enumerate(times):
+        shot = shots_dir / f"shot_{i:03d}.png"
+        if not qa.capture_scene_shot(project, scene, shot, wait_sec=seconds, godot_bin=godot_bin):
+            raise RuntimeError(f"Godot capture failed at {seconds:g}s for {scene}")
+        shots.append(shot)
+    visual = qa.compare_shots(shots)
+    audio_audible = audio["rms_dbfs"] > -60.0
+    shape_mismatch = any(row["shape_mismatch"] for row in visual["transitions"])
+    report = {
+        "track": str(track),
+        "project": str(project),
+        "scene": scene,
+        "capture_times_s": times,
+        "rendered": rendered,
+        "audio": audio,
+        "audio_windows": audio_windows,
+        "audio_audible": audio_audible,
+        "visual": visual,
+        "scene_audio_verified": False,
+        "passed": audio["passed"] and audio_audible and visual["passed"] and not shape_mismatch,
+    }
+    (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
 def critique_wav(wav_path: str | Path, *, command: str | None = None) -> dict[str, Any]:
     """Run deterministic audio diagnostics and optional external multimodal audio-critic hook."""
     qa = check_wav(wav_path)
@@ -446,7 +574,46 @@ def main(argv: list[str] | None = None) -> int:
     p_mat.add_argument("--dry-preview", action="store_true", help="Use fast dry preview rendering")
     p_mat.add_argument("--json", action="store_true")
 
+    p_chr = sub.add_parser("chroma", help="Estimate per-bar pitch-class energy in a WAV")
+    p_chr.add_argument("wav")
+    p_chr.add_argument("--bpm", type=float, required=True, help="Constant tempo; bar 0 begins at time 0")
+    p_chr.add_argument("--beats-per-bar", type=float, default=4.0)
+    p_chr.add_argument("--json", action="store_true")
+
+    p_av = sub.add_parser("av-smoke", help="Render and check a track and capture a Godot scene")
+    p_av.add_argument("track")
+    p_av.add_argument("--project", required=True)
+    p_av.add_argument("--scene", required=True, help="Scene path, e.g. res://main.tscn")
+    p_av.add_argument("--times", required=True, help="Increasing capture times in seconds")
+    p_av.add_argument("--out-dir", required=True, help="New output directory; must not already exist")
+    p_av.add_argument("--godot", default="godot", help="Godot executable")
+    p_av.add_argument("--target-lufs", type=float, default=-14.0)
+    p_av.add_argument("--json", action="store_true")
+
     args = parser.parse_args(argv)
+    if args.cmd == "chroma":
+        res = analyze_chroma(args.wav, bpm=args.bpm, beats_per_bar=args.beats_per_bar)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            for bar in res["bars"]:
+                print(f"bar {bar['bar']}: {bar['dominant_pitch_class'] or 'unresolved'} "
+                      f"(energy share: {bar['dominant_energy_share']})")
+        return 0
+    if args.cmd == "av-smoke":
+        try:
+            times = [float(t.strip()) for t in args.times.split(",")]
+        except ValueError:
+            parser.error("--times must be a comma-separated list of numbers")
+        res = run_av_smoke(
+            args.track, args.project, args.scene, times, args.out_dir,
+            godot_bin=args.godot, target_lufs=args.target_lufs,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"AV smoke: passed={res['passed']}; report={Path(args.out_dir).resolve() / 'report.json'}")
+        return 0 if res["passed"] else 1
     if args.cmd == "check":
         res = check_wav(
             args.wav,

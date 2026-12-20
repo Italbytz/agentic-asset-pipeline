@@ -5,16 +5,101 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import wave
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
-from agentic_asset_pipeline.audio_qa import analyze_section_stem_rms, compute_section_stem_rms, main as audio_qa_main
+from agentic_asset_pipeline.audio_qa import (
+    analyze_chroma, analyze_section_stem_rms, compute_section_stem_rms, main as audio_qa_main, run_av_smoke,
+)
 from agentic_asset_pipeline.track_render import build_av_score, render_track_file
 from agentic_asset_pipeline.track_spec import build_starter_track, main as render_track_main
+from agentic_asset_pipeline.visual_qa import write_png
 
 
 class TestAvScoreAndStemMatrix(unittest.TestCase):
+    def test_chroma_tracks_bars_antiphase_and_silence(self) -> None:
+        sr = 16000
+        t = np.arange(sr * 2) / sr
+        mono = np.concatenate([
+            0.4 * np.sin(2 * np.pi * 261.625565 * t),
+            0.4 * np.sin(2 * np.pi * 391.995436 * t),
+            np.zeros(sr // 2),
+        ])
+        pcm = np.stack((mono, -mono), axis=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "notes.wav"
+            with wave.open(str(path), "wb") as wav:
+                wav.setnchannels(2)
+                wav.setsampwidth(2)
+                wav.setframerate(sr)
+                wav.writeframes((pcm * 32767).astype("<i2").tobytes())
+            report = analyze_chroma(path, bpm=120)
+            self.assertEqual([row["dominant_pitch_class"] for row in report["bars"]], ["C", "G", None])
+            self.assertGreater(report["bars"][0]["dominant_energy_share"], 0.5)
+            self.assertTrue(report["bars"][2]["partial"])
+            self.assertEqual(audio_qa_main(["chroma", str(path), "--bpm", "120", "--json"]), 0)
+            with self.assertRaises(ValueError):
+                analyze_chroma(path, bpm=0)
+
+    def test_av_smoke_renders_and_writes_report_for_pass_and_failure(self) -> None:
+        spec = build_starter_track(title="smoke_test")
+        spec["meta"]["loop_2x"] = False
+        spec.setdefault("dsp", {})["peak"] = 0.7
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            track = root / "smoke.track.json"
+            track.write_text(json.dumps(spec), encoding="utf-8")
+
+            def capture(project: str | Path, scene: str, out: str | Path, *, wait_sec: float, godot_bin: str) -> bool:
+                image = np.full((32, 32, 3), 40 if wait_sec < 1 else 180, dtype=np.uint8)
+                image[:16, :16, :] += 40
+                write_png(out, image)
+                return True
+
+            with mock.patch("agentic_asset_pipeline.qa.capture_scene_shot", side_effect=capture):
+                report = run_av_smoke(track, root, "res://main.tscn", [0.5, 1.5], root / "pass")
+            self.assertTrue(report["passed"], report)
+            self.assertFalse(report["scene_audio_verified"])
+            self.assertEqual([row["time_s"] for row in report["audio_windows"]], [0.5, 1.5])
+            self.assertGreater(report["audio_windows"][0]["rms_dbfs"], -60.0)
+            self.assertTrue(Path(report["rendered"]["score"]).is_file())
+            self.assertEqual(json.loads((root / "pass" / "report.json").read_text())["capture_times_s"], [0.5, 1.5])
+            with self.assertRaises(FileExistsError):
+                run_av_smoke(track, root, "res://main.tscn", [0.5, 1.5], root / "pass")
+            with self.assertRaises(ValueError):
+                run_av_smoke(track, root, "res://main.tscn", [1.5, 0.5], root / "invalid")
+            (root / ".godot_qa_tmp").mkdir()
+            with self.assertRaises(FileExistsError):
+                run_av_smoke(track, root, "res://main.tscn", [0.5, 1.5], root / "existing")
+            (root / ".godot_qa_tmp").rmdir()
+
+            def blank_capture(project: str | Path, scene: str, out: str | Path, *, wait_sec: float, godot_bin: str) -> bool:
+                write_png(out, np.zeros((32, 32, 3), dtype=np.uint8))
+                return True
+
+            with mock.patch("agentic_asset_pipeline.qa.capture_scene_shot", side_effect=blank_capture):
+                rc = audio_qa_main([
+                    "av-smoke", str(track), "--project", str(root), "--scene", "res://main.tscn",
+                    "--times", "0.5,1.5", "--out-dir", str(root / "fail"),
+                ])
+            self.assertEqual(rc, 1)
+            self.assertFalse(json.loads((root / "fail" / "report.json").read_text())["passed"])
+
+            def mismatched_capture(project: str | Path, scene: str, out: str | Path, *, wait_sec: float, godot_bin: str) -> bool:
+                size = 32 if wait_sec < 1 else 16
+                image = np.full((size, size, 3), 100, dtype=np.uint8)
+                image[:size // 2, :size // 2, :] = 180
+                write_png(out, image)
+                return True
+
+            with mock.patch("agentic_asset_pipeline.qa.capture_scene_shot", side_effect=mismatched_capture):
+                report = run_av_smoke(track, root, "res://main.tscn", [0.5, 1.5], root / "mismatch")
+            self.assertTrue(report["visual"]["transitions"][0]["shape_mismatch"])
+            self.assertFalse(report["passed"])
+
     def test_compute_section_stem_rms_matrix(self) -> None:
         sr = 8000
         n = sr * 4  # 4 seconds, 2 sections of 2s each

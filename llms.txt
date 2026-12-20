@@ -12,6 +12,7 @@ No external DAW, SoundFont, or audio hardware is required for `render-track`, `h
 5. Check mastering QA: `audio-qa check /tmp/out/<name>.wav --strict` (target: True Peak <= -1.0 dBTP)
 6. Check arrangement energy: `audio-qa stem-matrix <name>.track.json` (Section-x-Stem RMS in dBFS)
 7. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
+8. Inspect post-render pitch-class energy (constant tempo, bar 0 at time 0): `audio-qa chroma /tmp/out/<name>.wav --bpm 120 --json`. The energy share is not a confidence probability or harmony verdict.
 
 ## Minimal `.track.json` Structure
 
@@ -77,3 +78,6 @@ Run `sequence-gen --list` for all 8 families (`arrangement_sweep`, `order_stat`,
    `pbr-texture --preset coral --size 256 --out-dir /tmp/out/pbr`
 5. Fast multi-timestamp Godot QA (for scenes supporting stateless `--shots` seeking):
    `godot-shot-qa --project . --scene res://main.tscn --times 1,12.5,38 --fast-shots --out /tmp/shots`
+6. Combined render, audio QA and independent Godot captures:
+   `audio-qa av-smoke <name>.track.json --project . --scene res://main.tscn --times 1,3,5 --out-dir /tmp/new-av-smoke`
+   The output directory must not exist. The report includes per-time audio RMS, but the separately launched scene is not connected to the render and playback/synchronization is not verified.
