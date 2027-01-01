@@ -2,7 +2,7 @@
 
 CLI:
   audio-qa check path/to/track.wav [--target-lufs -14] [--max-true-peak -1.0] [--loop] [--strict] [--json]
-  audio-qa masking path/to/stems_dir [--json]
+  audio-qa masking path/to/stems_dir [--window-seconds 1.0] [--json]
   audio-qa arrangement path/to/track_or_wav [--json]
   audio-qa reference path/to/ref.wav [--json]
   audio-qa critique path/to/track.wav [--command "..."] [--json]
@@ -169,23 +169,9 @@ def check_wav(
     }
 
 
-def analyze_stem_masking(
-    stems_dir: str | Path,
-    *,
-    active_threshold_db: float = -36.0,
-    collision_margin_db: float = 6.0,
-) -> dict[str, Any]:
-    """Compare stem WAVs in ``stems_dir`` and report pairwise frequency-band masking hotspots."""
-    root = Path(stems_dir)
-    wavs = sorted(p for p in root.glob("*.wav") if p.stem != "reverb")
-    if len(wavs) < 2:
-        raise ValueError(f"Need at least 2 stem WAVs in {stems_dir}, found {len(wavs)}")
-
-    stem_bands: dict[str, dict[str, float]] = {}
-    for p in wavs:
-        sr, stereo = read_wav_stereo(p)
-        stem_bands[p.stem] = _band_energies_db(stereo, sr)
-
+def _masking_collisions(
+    stem_bands: dict[str, dict[str, float]], active_threshold_db: float, collision_margin_db: float,
+) -> list[dict[str, Any]]:
     names = sorted(stem_bands)
     collisions: list[dict[str, Any]] = []
     for i, a in enumerate(names):
@@ -205,11 +191,64 @@ def analyze_stem_masking(
                     )
 
     collisions.sort(key=lambda c: -(c["energy_a_dbfs"] + c["energy_b_dbfs"]))
-    return {
+    return collisions
+
+
+def analyze_stem_masking(
+    stems_dir: str | Path,
+    *,
+    active_threshold_db: float = -36.0,
+    collision_margin_db: float = 6.0,
+    window_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Report band-energy overlaps; optional non-overlapping windows require aligned stems."""
+    root = Path(stems_dir)
+    wavs = sorted(p for p in root.glob("*.wav") if p.stem != "reverb")
+    if len(wavs) < 2:
+        raise ValueError(f"Need at least 2 stem WAVs in {stems_dir}, found {len(wavs)}")
+    if window_seconds is not None and (not math.isfinite(window_seconds) or window_seconds <= 0):
+        raise ValueError("window_seconds must be finite and positive")
+
+    stem_bands: dict[str, dict[str, float]] = {}
+    stems: dict[str, np.ndarray] = {}
+    sample_rate: int | None = None
+    sample_count: int | None = None
+    for p in wavs:
+        sr, stereo = read_wav_stereo(p)
+        stem_bands[p.stem] = _band_energies_db(stereo, sr)
+        if window_seconds is not None:
+            if sample_rate is not None and sr != sample_rate:
+                raise ValueError(f"All stems must have the same sample rate: {p.name}")
+            if sample_count is not None and stereo.shape[1] != sample_count:
+                raise ValueError(f"All stems must have the same length: {p.name}")
+            sample_rate, sample_count = sr, stereo.shape[1]
+            stems[p.stem] = stereo
+
+    result: dict[str, Any] = {
         "stems_dir": str(root),
         "stem_bands_dbfs": stem_bands,
-        "collisions": collisions,
+        "collisions": _masking_collisions(stem_bands, active_threshold_db, collision_margin_db),
     }
+    if window_seconds is not None:
+        assert sample_rate is not None and sample_count is not None
+        if sample_count == 0:
+            raise ValueError("Stems must not be empty")
+        window_samples = (sample_count if window_seconds >= sample_count / sample_rate
+                          else round(window_seconds * sample_rate))
+        if window_samples < 1:
+            raise ValueError("window_seconds must span at least one sample")
+        windows: list[dict[str, Any]] = []
+        for start in range(0, sample_count, window_samples):
+            end = min(start + window_samples, sample_count)
+            bands = {name: _band_energies_db(stereo[:, start:end], sample_rate) for name, stereo in stems.items()}
+            windows.append({
+                "start_s": round(start / sample_rate, 6),
+                "end_s": round(end / sample_rate, 6),
+                "collisions": _masking_collisions(bands, active_threshold_db, collision_margin_db),
+            })
+        result["window_seconds"] = window_samples / sample_rate
+        result["windows"] = windows
+    return result
 
 
 def analyze_arrangement(target: str | Path) -> dict[str, Any]:
@@ -553,6 +592,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_msk = sub.add_parser("masking", help="Analyze frequency-band collisions across stem WAVs")
     p_msk.add_argument("stems_dir")
+    p_msk.add_argument("--window-seconds", type=float, default=None, help="Analyze aligned stems in non-overlapping windows")
     p_msk.add_argument("--json", action="store_true")
 
     p_arr = sub.add_parser("arrangement", help="Analyze bar-by-bar density or WAV energy contrast")
@@ -625,8 +665,19 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2) if args.json else f"{res['file']}: {res['integrated_lufs']} LUFS, {res['true_peak_dbtp']} dBTP, passed={res['passed']}")
         return 1 if (args.strict and not res["passed"]) else 0
     if args.cmd == "masking":
-        res = analyze_stem_masking(args.stems_dir)
-        print(json.dumps(res, indent=2) if args.json else f"{len(res['collisions'])} masking collision(s) in {res['stems_dir']}")
+        res = analyze_stem_masking(args.stems_dir, window_seconds=args.window_seconds)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        elif args.window_seconds is None:
+            print(f"{len(res['collisions'])} masking collision(s) in {res['stems_dir']}")
+        else:
+            for window in res["windows"]:
+                for collision in window["collisions"]:
+                    a, b = collision["stems"]
+                    print(f"{window['start_s']:.3f}-{window['end_s']:.3f}s: {a} / {b}, "
+                          f"{collision['band']} ({collision['energy_a_dbfs']:.2f} / "
+                          f"{collision['energy_b_dbfs']:.2f} dBFS)")
+            print(f"{len(res['windows'])} window(s) analyzed in {res['stems_dir']}")
         return 0
     if args.cmd == "arrangement":
         res = analyze_arrangement(args.target)

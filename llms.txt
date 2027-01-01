@@ -13,6 +13,7 @@ No external DAW, SoundFont, or audio hardware is required for `render-track`, `h
 6. Check arrangement energy: `audio-qa stem-matrix <name>.track.json` (Section-x-Stem RMS in dBFS)
 7. Inspect spectrogram if needed: `/tmp/out/<name>_spectrogram.png`
 8. Inspect post-render pitch-class energy (constant tempo, bar 0 at time 0): `audio-qa chroma /tmp/out/<name>.wav --bpm 120 --json`. The energy share is not a confidence probability or harmony verdict.
+9. Inspect time-local stem band overlaps: `audio-qa masking /tmp/out/stems --window-seconds 1 --json`. Stems must have identical rates, lengths and start positions. These mono-folded, window-averaged energies are candidates, not a perceptual masking verdict; activity inside a window may occur at different times.
 
 ## Minimal `.track.json` Structure
 

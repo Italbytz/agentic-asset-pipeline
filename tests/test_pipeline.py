@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 import wave
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1876,6 +1878,66 @@ class TestGodotAssetPipeline(unittest.TestCase):
             self.assertEqual(audio_qa.main(["masking", str(out_dir / "stems"), "--json"]), 0)
             self.assertEqual(audio_qa.main(["arrangement", str(spec_p), "--json"]), 0)
             self.assertEqual(audio_qa.main(["reference", res["wav"], "--json"]), 0)
+
+    def test_windowed_masking_detects_only_concurrent_band_energy(self) -> None:
+        sr = 8000
+        t = np.arange(sr * 5 // 2, dtype=np.float64) / sr
+        tone = 0.3 * np.sin(2 * np.pi * 440 * t)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, active in (
+                ("a", t < 2),
+                ("b", (t < 1) | (t >= 2)),
+            ):
+                mono = (tone * active * 32767).astype("<i2")
+                with wave.open(str(root / f"{name}.wav"), "wb") as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(sr)
+                    wav.writeframes(mono.tobytes())
+
+            legacy = audio_qa.analyze_stem_masking(root)
+            self.assertTrue(any(c["band"] == "mid" for c in legacy["collisions"]))
+            self.assertNotIn("windows", legacy)
+
+            result = audio_qa.analyze_stem_masking(root, window_seconds=1.0)
+            windows = result["windows"]
+            self.assertEqual([(w["start_s"], w["end_s"]) for w in windows], [(0.0, 1.0), (1.0, 2.0), (2.0, 2.5)])
+            self.assertTrue(any(c["band"] == "mid" for c in windows[0]["collisions"]))
+            self.assertEqual(windows[1]["collisions"], [])
+            self.assertEqual(windows[2]["collisions"], [])
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(audio_qa.main(["masking", str(root), "--window-seconds", "1", "--json"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["windows"], windows)
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(audio_qa.main(["masking", str(root), "--window-seconds", "1"]), 0)
+            self.assertIn("0.000-1.000s", output.getvalue())
+
+    def test_windowed_masking_rejects_invalid_windows_and_unaligned_stems(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def write_stem(name: str, sr: int, frames: int) -> None:
+                with wave.open(str(root / f"{name}.wav"), "wb") as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(sr)
+                    wav.writeframes(b"\0\0" * frames)
+
+            write_stem("a", 8000, 8000)
+            write_stem("b", 8000, 8000)
+            self.assertEqual(len(audio_qa.analyze_stem_masking(root, window_seconds=1e308)["windows"]), 1)
+            for value in (0.0, -1.0, float("nan"), float("inf"), 0.00001):
+                with self.subTest(window_seconds=value), self.assertRaises(ValueError):
+                    audio_qa.analyze_stem_masking(root, window_seconds=value)
+            write_stem("b", 16000, 8000)
+            with self.assertRaisesRegex(ValueError, "sample rate"):
+                audio_qa.analyze_stem_masking(root, window_seconds=1)
+            write_stem("b", 8000, 7999)
+            with self.assertRaisesRegex(ValueError, "length"):
+                audio_qa.analyze_stem_masking(root, window_seconds=1)
 
     def test_harmony_polyphony_and_structure_checks(self) -> None:
         spec = {

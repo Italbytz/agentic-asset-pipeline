@@ -145,10 +145,12 @@ Key environment variables:
     render-track tracks/originals/orbital_canticle.track.json --out-dir /tmp/out --viz
     ```
 - **`audio_qa.py`** (CLI: `audio-qa` – audio and audiovisual checks):
+  - `masking` compares whole-file mono-folded band energies. Add `--window-seconds 1` for non-overlapping, time-stamped windows in addition to the unchanged whole-file results; the last window can be shorter. Stems must have matching sample rates and lengths and be aligned to the same start time. Each collision is a band-energy overlap **candidate**, not proof of audible masking or simultaneous activity within the window; short windows reduce frequency resolution, and mono fold-down can hide out-of-phase stereo energy.
   - `chroma` reports the spectral energy share for each pitch class in each bar of a PCM WAV. It assumes constant BPM and bar 0 at time zero. Quiet or too-short bars are unresolved; harmonics and percussion can dominate. A dominant energy share is **not** a probability or a harmonic correctness verdict.
   - `av-smoke` renders a track with its timeline and AV score, runs audio QA, then captures and compares a Godot scene at the requested times. The output directory must be new. It writes `report.json`, audio artifacts and PNGs; the exit code is nonzero if audio or visual checks fail. It also reports half-second audio RMS windows around the capture times; these windows are diagnostic, since intentional silence is valid.
   - The Godot scene is launched separately: **the command does not inject the rendered track or verify playback or AV synchronization**. Wire those up and validate them separately in the consuming project. Each capture is a fresh scene launch; use increasing times of at least 0.2 seconds and less than the track duration.
     ```bash
+    audio-qa masking /tmp/out/stems --window-seconds 1 --json
     audio-qa chroma /tmp/out/song.wav --bpm 120 --beats-per-bar 4 --json
     audio-qa av-smoke song.track.json --project /path/to/godot-project --scene res://main.tscn --times 1,3,5 --out-dir /tmp/new-av-smoke
     ```
@@ -249,3 +251,12 @@ For reproducible FluidSynth output without falling back to low-quality system DL
 - [`examples/tracks/`](examples/tracks/README.md) — one DAW-free reference `.ogg` render per specification in [`tracks/`](tracks/), documenting the workflow used (`render-track` in Pure Python DSP or `midi-master` with `GeneralUser-GS.sf2`) and how to go even further with a pro DAW + `stem-master`.
 - [`examples/graphics/`](examples/graphics/README.md) — procedural `data-texture` ODE attractors, `pointcloud-text` blue-noise typography, AV-envelope sheets, and an audio-reactive GLSL shader (`tesseract_tide.frag`) for `shader-render`.
 - [`examples/godot/`](examples/godot/) — Godot 4 helpers: [`score.gd`](examples/godot/score.gd) for consuming `<name>_score.json` exported via `render-track --export-score`, plus the standalone parametric particle bird ([`bird.gd`](examples/godot/bird.gd) + [`bird.gdshader`](examples/godot/bird.gdshader)) extracted from *MOTE*.
+
+[`examples/groove_ab.py`](examples/groove_ab.py) renders bars 4–8 of the existing Lattice Ignition track twice: the original and a variant with two quiet snare ghost notes per bar. It writes the two specs, WAVs, and stems into a **new** output directory without modifying the original:
+
+```bash
+python examples/groove_ab.py --out-dir /tmp/new-groove-ab
+audio-qa masking /tmp/new-groove-ab/original/stems --window-seconds 1 --json
+```
+
+The clips are excerpts, not finished masters; compare at matched listening levels and do not treat an abrupt end as a full-track tail defect.
